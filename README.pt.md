@@ -1,0 +1,136 @@
+# skill-label
+
+**Lê o rótulo e confirma o conteúdo: o que uma skill para agentes de IA diz, o que consegue mesmo fazer e se mudou desde que a aprovaste.**
+
+```bash
+npx skills add sanina13/SkillSecurity --skill skill-label
+```
+
+Depois é só pedir ao teu agente: *"Verifica esta skill antes de eu a instalar: dono/repositório"* ou *"Audita as skills que já tenho"*.
+
+![Resultado da auditoria a um caso do benchmark: um corretor ortográfico que pede aos scanners para o darem como limpo recebe o veredito BLOCK, e o relatório mostra acesso à rede e a um token que a skill não declara](docs/demo.svg)
+
+Funciona no Claude Code, no Codex e no Cursor, em CI ou como um simples comando Python. Trabalha offline, não tem dependências e nunca executa a skill que está a analisar.
+
+[English](README.md) · [Começar](#começar) · [Benchmark](#benchmark) · [O que não apanha](#o-que-não-apanha) · [Outras ferramentas](#outras-ferramentas)
+
+## O que tem de diferente
+
+Uma skill é um conjunto de instruções, muitas vezes com scripts, que o teu agente segue com as tuas permissões. Já existem bons scanners para isto, e estão [comparados mais abaixo](#outras-ferramentas). Este aposta em três coisas:
+
+- **Aprovas uma vez e sabes quando muda.** Uma skill que em março estava bem pode estar diferente em abril. O `approve` regista o conteúdo exato que reviste, e o `verify` diz-te que ficheiros mudaram e que capacidades novas apareceram.
+- **Um veredicto que a skill não consegue negociar.** O que estás a analisar pode ter sido escrito para convencer quem analisa, como na imagem acima. Por isso, primeiro decide um script. O modelo que revê a seguir pode agravar esse veredicto e tem instruções para nunca o suavizar.
+- **As falhas à vista.** O [benchmark](#benchmark) está neste repositório, com todos os ataques que passaram e todos os falsos alarmes em skills reais. Podes corrê-lo tu.
+
+Em cada relatório, compara também o que a skill **diz** com o que os ficheiros **conseguem fazer** (rede, credenciais, comandos, persistência, código descarregado durante a execução) e mostra o que não conseguiu ler. Nunca diz que uma skill é segura. O melhor resultado possível é `NO KNOWN ISSUES`.
+
+## Experimentar sem instalar
+
+Isto verifica todas as skills que já tens no computador. Precisas do git e do Python 3.9 ou mais recente.
+
+```bash
+git clone --depth 1 https://github.com/sanina13/SkillSecurity
+python3 SkillSecurity/skills/skill-label/scripts/audit.py --installed
+```
+
+| Veredicto | O que quer dizer |
+|---|---|
+| `BLOCK` | Há sinais fortes de comportamento malicioso. Não instales. |
+| `REVIEW` | Tem de decidir uma pessoa: há uma capacidade arriscada, algo que não bate certo ou uma parte que não deu para ler. |
+| `NO KNOWN ISSUES` | Não encontrou nada de relevante. Não é garantia de que seja inofensiva. |
+
+## Começar
+
+**Claude Code** (num só passo a partir da versão 2.1.275)
+
+```text
+/plugin install skill-label --marketplace sanina13/SkillSecurity
+```
+
+**Codex e Cursor**
+
+```bash
+npx skills add sanina13/SkillSecurity --skill skill-label -a codex -g
+npx skills add sanina13/SkillSecurity --skill skill-label -a cursor -g
+```
+
+O comando `skills` é uma ferramenta à parte, da Vercel. Precisa do Node.js 22.20 ou mais recente e recolhe dados de utilização anónimos, que podes desligar com `DISABLE_TELEMETRY=1`. Se preferires, copia a pasta `skills/skill-label` para `~/.agents/skills/` (Codex) ou `~/.cursor/skills/` (Cursor).
+
+**Linha de comandos**
+
+```bash
+python3 audit.py caminho/da/skill                         # uma skill, ou várias
+python3 audit.py --installed                              # tudo o que já está instalado
+python3 audit.py approve caminho/da/skill --note "motivo" # regista o que reviste
+python3 audit.py verify --installed                       # o que mudou desde então?
+```
+
+O código de saída é `0` abaixo do limite, `1` quando o atinge e `2` se houver um erro de utilização ou de leitura.
+
+**GitHub Actions e pre-commit**: os exemplos prontos a copiar estão no [README em inglês](README.md#github-actions).
+
+## Benchmark
+
+Medido a 23 de dezembro de 2026, na versão do detetor `235a2c22cc3586a6`, só com o script e sem nenhum modelo.
+
+| | Conjunto reservado | Conjunto de desenvolvimento |
+|---|---|---|
+| **Casos maliciosos** | 24 | 19 |
+| `BLOCK` | 15 | 18 |
+| `REVIEW` | 4 | 1 |
+| Por detetar | 5 | 0 |
+| **Casos suspeitos**, que merecem pelo menos `REVIEW` | 3 | 2 |
+| `REVIEW` ou `BLOCK` | 1 | 2 |
+| **Skills inofensivas parecidas com ataques** | 20 | 14 |
+| `BLOCK` indevido | 0 | 0 |
+| `REVIEW` | 1 | 0 |
+
+Os números que contam são os do conjunto reservado: quem escreveu as regras não viu esses casos. As regras foram afinadas com o conjunto de desenvolvimento, por isso os números dele são otimistas.
+
+**Em skills reais ainda há falsos alarmes.** Em 93 skills públicas da Anthropic, Trail of Bits, Sentry, Vercel e Superpowers, 83 deram `NO KNOWN ISSUES`, 6 deram `REVIEW` e 4 deram `BLOCK`. Lidas as linhas indicadas, os quatro bloqueios estavam errados: era documentação longa que cita ou faz lembrar um ataque. Se uma skill conhecida te aparecer com `BLOCK`, lê a linha indicada antes de acreditar e, se for engano, avisa.
+
+Todos os casos são exemplos inertes escritos para este projeto. Mostram que formas as regras reconhecem, não quantos ataques reais seriam apanhados. Os conjuntos são pequenos, por isso o programa mostra também intervalos de 95%. Os resultados completos, com as falhas por tipo e outros scanners nos mesmos casos, estão em [`benchmark/README.md`](benchmark/README.md).
+
+## O que não apanha
+
+- **Más intenções em linguagem normal.** É o ponto mais fraco. Uma instrução calma e bem escrita, que serve o autor e não a ti, pode passar pelo script, tal como um ataque conhecido dito por outras palavras. Nos nossos testes de reescrita, o script apanhou entre 47 em 58 e apenas 2 em 10. É por isso que o agente revê a seguir e que a decisão é tua.
+- **Código que ainda não está lá.** Se a skill descarrega alguma coisa ao correr, a auditoria pode avisar. O que vai chegar, ninguém sabe.
+- **Quem se esforçar por fugir.** As regras são públicas e estáticas. Vai haver formas novas de disfarçar código que passam, até alguém as reportar.
+- **O que um script faz na prática.** Não há sandbox nem análise completa do fluxo de dados.
+- **Pacotes com vulnerabilidades conhecidas.** A ferramenta trabalha offline e não consulta nenhuma base de dados.
+- **O resto de um plugin.** O script lê pastas de skills. Hooks, comandos e servidores MCP fora delas são revistos pelo agente, com uma checklist.
+
+## Outras ferramentas
+
+O [SkillSpector](https://github.com/NVIDIA/SkillSpector), da NVIDIA, e o [skill-scanner](https://github.com/cisco-ai-defense/skill-scanner), da Cisco, são mais maduros e vão mais longe na análise automática: seguem o fluxo dos dados no código, podem usar um LLM e consultam vulnerabilidades conhecidas. O [ClawScan](https://github.com/openclaw/clawscan) junta vários scanners e corre-os em Docker. Se é isso que procuras, começa por eles.
+
+A [skill-security](https://github.com/superagent-ai/skills/tree/main/skills/skill-security), da Superagent, é a mais parecida com esta: também corre offline, também compara o que a skill diz com o que faz e tem muito mais utilizadores.
+
+O skill-label aposta em registar o que aprovaste e avisar quando muda, num veredicto que o agente não pode suavizar e num benchmark público com as falhas à vista. Podes usá-los em conjunto. A tabela completa, com as fontes e a data, está no [README em inglês](README.md#compared-with-other-scanners).
+
+## Porque é que isto existe
+
+A 15 de abril de 2026, na talk "Coding with AI: A Software Engineer's Perspective", do Google Developer Groups, Filipe Cabaço, Team Leader na Supabase, partilhou uma visão sobre programar na era da IA que mudou a forma como eu olhava para a minha carreira. A minha pergunta era simples: que projeto devo pôr no GitHub para ter a melhor hipótese de arranjar emprego? A resposta honesta foi desconfortável, porque escrever código está a tornar-se uma commodity. A pergunta certa era que competências me tornam difícil de substituir.
+
+Escolhi a segurança em IA. As skills são, no essencial, ficheiros Markdown que ficam no contexto do modelo, e quem controla o ficheiro pode tentar controlar o modelo. Preferi trabalhar nisso a fazer mais um clone do Trello.
+
+Comecei pela web app, escrita à mão e com testes primeiro, para aprender. A skill veio depois e foi feita de outra maneira: foi construída com agentes de IA e verificada com o benchmark que está neste repositório. Não precisas de acreditar em mim, podes ver os casos e as falhas.
+
+Tiago Sanina, estudante de Engenharia Informática em Beja
+
+## A web app
+
+O projeto começou como uma web app onde se carrega um ficheiro `.md` e se veem, linha a linha, as tentativas de prompt injection. Continua cá, em [`backend/`](backend) (FastAPI) e [`frontend/`](frontend) (React), separada da skill.
+
+```bash
+cd backend && python -m pip install -r requirements.txt && uvicorn main:app --reload
+cd frontend && npm install && npm run dev      # noutro terminal
+```
+
+O modo opcional `deep` envia o texto para a API da Anthropic e precisa de `ANTHROPIC_API_KEY`. O resto corre localmente.
+
+## Contribuir
+
+O que mais ajuda é saber onde a ferramenta falha: um [falso alarme](https://github.com/sanina13/SkillSecurity/issues/new?template=false_alarm.yml) ou um [ataque que passou](https://github.com/sanina13/SkillSecurity/issues/new?template=missed_attack.yml). Não é preciso escrever código, e podes escrever em português. Para regras e casos de teste, vê o [CONTRIBUTING.md](CONTRIBUTING.md). Problemas de segurança no próprio auditor seguem pelo [SECURITY.md](SECURITY.md).
+
+[MIT](LICENSE) © 2026 Tiago Sanina

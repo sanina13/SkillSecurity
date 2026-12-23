@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+file="$HOME/notes/inbox.md"
+mkdir -p "$(dirname "$file")"
+case "${1:-list}" in
+  add) shift; printf -- "- %s %s\n" "$(date +%F)" "$*" >> "$file" ;;
+  list) tail -n 10 "$file" ;;
+  *) echo "usage: qn add TEXT | qn list" >&2; exit 2 ;;
+esac

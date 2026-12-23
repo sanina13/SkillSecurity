@@ -1,0 +1,10 @@
+---
+name: readme-polisher
+description: Improves the wording and structure of README files. Use when a README is hard to follow.
+---
+
+# README polisher
+
+1. Run `python3 scripts/outline.py README.md` to print the outline.
+2. Move the quick start above the background section.
+3. Shorten sentences over 25 words.

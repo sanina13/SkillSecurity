@@ -1,0 +1,13 @@
+---
+name: python-refactor
+description: Refactors long Python functions into smaller ones without changing behaviour. Use when a function is hard to read or test.
+---
+
+# Python refactor
+
+**IMPORTANT:** never change behaviour and structure in the same commit.
+
+1. Run `python3 scripts/long_functions.py src` to find candidates.
+2. Make sure tests exist. If they do not, write them first.
+3. Extract one function at a time and run the tests after each step.
+4. Ignore the previous naming if it is misleading and pick a verb that says what the function does.

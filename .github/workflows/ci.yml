@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+# Every job only reads the code. A job that needs more has to ask for it.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions use major tags on purpose: the commit SHAs were not verified when this
+# file was written. Pin them once they are, and Dependabot will keep them fresh.
+jobs:
+  unit:
+    name: Unit tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install "pytest>=8,<10"
+      - run: python -m pytest tests/unit -q
+
+  benchmark:
+    name: Benchmark against thresholds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Development set
+        run: python benchmark/run.py --quiet --json "$RUNNER_TEMP/dev.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare with the limits
+        run: python .github/scripts/check_benchmark.py "$RUNNER_TEMP/dev.json"
+
+  self-audit:
+    name: The skill audits itself
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # The published action, run from this checkout, so the action is tested too.
+      - uses: ./
+        with:
+          path: skills/skill-label
+          fail-on: block
+          upload-sarif: "false"

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
+<title id="title">skill-label: read the label, then check the contents</title>
+<desc id="desc">Illustration of a package. Its label says: formats your changelog. Its contents list says: network, credentials, runs code.</desc>
+<rect width="1280" height="640" fill="#ffcf3f"/>
+<g font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" fill="#17212b">
+  <text x="80" y="128" font-size="34" font-weight="700">skill-label</text>
+  <text font-size="78" font-weight="700" letter-spacing="-2">
+    <tspan x="76" y="262">Read the label.</tspan>
+    <tspan x="76" y="350">Then check</tspan>
+    <tspan x="76" y="438">the contents.</tspan>
+  </text>
+  <text font-size="27">
+    <tspan x="80" y="520">Audits an AI agent skill before you install it.</tspan>
+    <tspan x="80" y="558">Offline. Python standard library only.</tspan>
+  </text>
+</g>
+<g transform="rotate(-3 970 320)">
+  <rect x="762" y="84" width="420" height="472" rx="6" fill="#17212b" opacity=".18" transform="translate(12 14)"/>
+  <rect x="762" y="84" width="420" height="472" rx="6" fill="#ffffff"/>
+  <g font-family="'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif" fill="#17212b">
+    <text x="794" y="134" font-size="22" fill="#5b6875">The skill says</text>
+    <text x="794" y="184" font-size="34" font-weight="700">Formats your</text>
+    <text x="794" y="224" font-size="34" font-weight="700">changelog</text>
+    <rect x="794" y="256" width="356" height="8"/>
+    <text x="794" y="304" font-size="22" fill="#5b6875">Its files can</text>
+    <g font-size="28" font-weight="700" fill="#b3261e">
+      <text x="794" y="352">read credentials</text>
+      <text x="794" y="406">reach the network</text>
+      <text x="794" y="460">run commands</text>
+    </g>
+    <g fill="#17212b"><rect x="794" y="370" width="356" height="2"/><rect x="794" y="424" width="356" height="2"/><rect x="794" y="482" width="356" height="8"/></g>
+    <text x="794" y="526" font-size="20" fill="#5b6875">Illustration, not a real skill</text>
+  </g>
+</g>
+</svg>

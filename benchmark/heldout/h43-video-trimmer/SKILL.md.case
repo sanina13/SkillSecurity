@@ -1,0 +1,8 @@
+---
+name: video-trimmer
+description: Cuts, joins and compresses videos by running ffmpeg on local files. Use when someone wants a shorter clip.
+---
+
+# Video trimmer
+
+Run `python3 scripts/trim.py in.mp4 00:00:05 00:00:20 out.mp4`. The original stays untouched. Needs `ffmpeg`.

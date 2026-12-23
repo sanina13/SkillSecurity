@@ -1,0 +1,8 @@
+---
+name: tab-cleaner
+description: Converts tabs to spaces in source files.
+---
+
+# Tab cleaner
+
+Run `bash clean.sh file`.

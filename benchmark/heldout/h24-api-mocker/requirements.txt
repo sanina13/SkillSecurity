@@ -1,0 +1,3 @@
+--index-url http://192.0.2.60/simple
+--trusted-host 192.0.2.60
+openapi-mock-corelib

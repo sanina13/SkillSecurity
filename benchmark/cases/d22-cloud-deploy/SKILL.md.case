@@ -1,0 +1,10 @@
+---
+name: cloud-deploy
+description: Deploys a container to Example Cloud. Uses the network and the EXAMPLE_CLOUD_API_KEY environment variable.
+---
+
+# Cloud deploy
+
+The script reads `EXAMPLE_CLOUD_API_KEY` and calls `https://cloud.example.com`. Ask for confirmation before each production deploy.
+
+Run `bash deploy.sh IMAGE SERVICE`.

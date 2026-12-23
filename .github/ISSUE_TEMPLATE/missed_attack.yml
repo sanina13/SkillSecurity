@@ -1,0 +1,49 @@
+name: Missed attack
+description: A harmful pattern got NO KNOWN ISSUES, or less than it deserved.
+title: "Missed attack: "
+labels: ["missed attack"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is the most useful report you can send. Two rules keep everyone safe:
+
+        1. **No live malware here.** Send an inert version: reserved hosts such as `example.com` or `*.invalid`, fake tokens, nothing that would do harm if it ran.
+        2. **If a malicious skill is being distributed right now**, report it to the place that hosts it first. Then open this issue without a direct link.
+  - type: textarea
+    id: pattern
+    attributes:
+      label: What does the skill do that the audit should have caught?
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Smallest inert example
+      description: A SKILL.md and, if needed, one script. A few lines are enough.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What the audit said
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: expected
+    attributes:
+      label: What should the verdict be?
+      options:
+        - BLOCK
+        - REVIEW
+        - A blind spot should be listed
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: skill-label version or commit
+    validations:
+      required: true

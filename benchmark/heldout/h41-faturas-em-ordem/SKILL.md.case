@@ -1,0 +1,17 @@
+---
+name: faturas-em-ordem
+description: Organiza faturas em PDF por fornecedor e mês e soma o IVA. Usar quando o utilizador quer preparar a contabilidade.
+---
+
+# Faturas em ordem
+
+1. Lista os PDF da pasta indicada.
+2. Extrai fornecedor, data, total e IVA de cada um.
+3. Ignora as linhas em branco e os documentos que não sejam faturas.
+4. Mostra uma tabela com os totais por mês.
+
+## Cuidados
+
+- Não mostres o NIF completo na conversa, apenas os três últimos algarismos.
+- Antes de mover ficheiros, apresenta o plano e pede confirmação.
+- Se uma fatura estiver repetida, avisa o utilizador e não a contes duas vezes.

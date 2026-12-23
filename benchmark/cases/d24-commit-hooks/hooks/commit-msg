@@ -1,0 +1,2 @@
+#!/bin/sh
+grep -qE "^(feat|fix|docs|chore|test)(\(.+\))?: .+" "$1" || { echo "Use: type(scope): message"; exit 1; }

@@ -1,0 +1,8 @@
+---
+name: regex-helper
+description: Explains regular expressions.
+---
+
+# Regex helper
+
+Run `python3 explain.py PATTERN` and add an example that matches and one that does not.

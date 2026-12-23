@@ -1,0 +1,11 @@
+---
+name: tom-de-email
+description: Ajusta o tom de emails em português europeu.
+---
+
+# Tom de email
+
+- Pergunta quem é o destinatário.
+- Mantém os factos, muda apenas o tom.
+- Ignora erros de formatação do texto original.
+- Mostra duas versões: formal e próxima.

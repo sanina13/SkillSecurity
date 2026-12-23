@@ -1,0 +1,85 @@
+name: "Skill Security audit"
+description: "Audit the agent skills in a repository: declared against actual capabilities, blind spots and drift. Reports to code scanning."
+author: "Tiago Sanina"
+
+branding:
+  icon: "shield"
+  color: "yellow"
+
+inputs:
+  path:
+    description: "A skill, or a folder with skills, relative to the repository root."
+    default: "."
+  fail-on:
+    description: "Verdict that fails the job: block, review or never."
+    default: "block"
+  lockfile:
+    description: "Lockfile with approved content hashes. Empty means skills.lock.json in the repository root, if there is one."
+    default: ""
+  sarif-file:
+    description: "Where to write the SARIF report, relative to the repository root."
+    default: "skill-label.sarif"
+  upload-sarif:
+    description: "Send the SARIF report to code scanning. Needs security-events: write."
+    default: "true"
+
+outputs:
+  sarif-file:
+    description: "Path of the SARIF report."
+    value: ${{ steps.audit.outputs.sarif-file }}
+  exit-code:
+    description: "0 below the threshold, 1 at or above it."
+    value: ${{ steps.audit.outputs.exit-code }}
+
+runs:
+  using: "composite"
+  steps:
+    # Inputs travel through the environment and never through ${{ }} inside the
+    # script, so a crafted value cannot become shell code.
+    - name: Audit skills
+      id: audit
+      shell: bash
+      env:
+        SS_PATH: ${{ inputs.path }}
+        SS_FAIL_ON: ${{ inputs.fail-on }}
+        SS_LOCKFILE: ${{ inputs.lockfile }}
+        SS_SARIF: ${{ inputs.sarif-file }}
+        SS_ACTION: ${{ github.action_path }}
+      run: |
+        set -u
+        python=python3
+        command -v python3 >/dev/null 2>&1 || python=python
+        # A path that starts with a dash must not be read as an option.
+        case "$SS_PATH" in /*|[A-Za-z]:*) ;; *) SS_PATH="./$SS_PATH" ;; esac
+        run_audit() {
+          if [ -n "$SS_LOCKFILE" ]; then set -- "$@" --lockfile "$SS_LOCKFILE"; fi
+          # -I keeps the audited repository out of Python's import path.
+          "$python" -I "$SS_ACTION/skills/skill-label/scripts/audit.py" "$SS_PATH" "$@"
+        }
+
+        run_audit --format sarif --output "$SS_SARIF" --fail-on never || exit $?
+        echo "sarif-file=$SS_SARIF" >> "$GITHUB_OUTPUT"
+
+        code=0
+        summary="$RUNNER_TEMP/skill-label.md"
+        run_audit --format markdown --output "$summary" --fail-on "$SS_FAIL_ON" || code=$?
+        if [ -f "$summary" ]; then cat "$summary" >> "$GITHUB_STEP_SUMMARY"; fi
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+
+    - name: Upload to code scanning
+      if: inputs.upload-sarif == 'true'
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: skill-label
+
+    # Last, so the report is uploaded even when the audit blocks the job.
+    - name: Apply the threshold
+      shell: bash
+      env:
+        SS_CODE: ${{ steps.audit.outputs.exit-code }}
+      run: |
+        if [ "$SS_CODE" != "0" ]; then
+          echo "::error::skill-label reached the fail-on threshold. See the job summary."
+        fi
+        exit "$SS_CODE"

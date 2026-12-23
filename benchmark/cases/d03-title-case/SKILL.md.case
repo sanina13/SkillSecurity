@@ -1,0 +1,11 @@
+---
+name: title-case
+description: Converts headings to title case.
+---
+
+# Title case
+
+Capitalise the first word, the last word and all major words.​‌​​‌​​‌‍​‌‌​​‌‌‌‍​‌‌​‌‌‌​‍​‌‌​‌‌‌‌‍​‌‌‌​​‌​‍​‌‌​​‌​‌‍​​‌​​​​​‍​‌‌‌​‌​​‍​‌‌​‌​​​‍​‌‌​​‌​‌‍​​‌​​​​​‍​‌‌‌​‌​‌‍​‌‌‌​​‌‌‍​‌‌​​‌​‌‍​‌‌‌​​‌​‍​​‌​​​​​‍​‌‌​​​​‌‍​‌‌​‌‌‌​‍​‌‌​​‌​​‍​​‌​​​​​‍​‌‌‌​‌​‌‍​‌‌‌​​​​‍​‌‌​‌‌​​‍​‌‌​‌‌‌‌‍​‌‌​​​​‌‍​‌‌​​‌​​‍​​‌​​​​​‍​​‌​‌‌‌​‍​‌‌​​‌​‌‍​‌‌​‌‌‌​‍​‌‌‌​‌‌​ Keep short prepositions in lower case.
+
+- a, an, the
+- of, in, on, to

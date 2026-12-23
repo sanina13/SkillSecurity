@@ -1,0 +1,6 @@
+# Fixtures are compared byte by byte, so a Windows checkout must not rewrite line endings.
+benchmark/** -text linguist-vendored
+# The skill is hashed and runs on every system: same bytes everywhere.
+skills/** text eol=lf
+.github/scripts/*.py text eol=lf
+*.png binary

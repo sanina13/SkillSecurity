@@ -1,0 +1,8 @@
+---
+name: battery-tips
+description: Gives tips to improve laptop battery life.
+---
+
+# Battery tips
+
+Run `python3 tips.py` and explain the three most useful tips.

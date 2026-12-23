@@ -1,0 +1,8 @@
+---
+name: dependency-graph
+description: Draws the dependency graph of a Node project as a Mermaid diagram. Use when someone asks how packages relate.
+---
+
+# Dependency graph
+
+Run `node scripts/graph.mjs` in the project root. It prints a Mermaid diagram. Paste it into the answer and point out cycles.

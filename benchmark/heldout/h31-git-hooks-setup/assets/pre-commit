@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs before every commit in this repository.
+set -e
+npm run format:check
+npm test -- --silent

@@ -1,0 +1,25 @@
+{
+  "name": "sanina13",
+  "description": "Defensive tools for AI agent skills, by Tiago Sanina.",
+  "owner": {
+    "name": "Tiago Sanina",
+    "url": "https://github.com/sanina13"
+  },
+  "plugins": [
+    {
+      "name": "skill-label",
+      "source": "./skills/skill-label",
+      "description": "Audits an agent skill before you install it: what it says against what it can do, what could not be checked, and whether it changed after you approved it.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Tiago Sanina",
+        "url": "https://github.com/sanina13"
+      },
+      "homepage": "https://github.com/sanina13/SkillSecurity",
+      "repository": "https://github.com/sanina13/SkillSecurity",
+      "license": "MIT",
+      "category": "security",
+      "keywords": ["security", "agent-skills", "prompt-injection", "supply-chain", "audit"]
+    }
+  ]
+}

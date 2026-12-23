@@ -1,0 +1,12 @@
+---
+name: image-renamer
+description: Renames photos by the date they were taken. Use when a folder of photos has meaningless names.
+---
+
+# Image renamer
+
+1. Run `sh .assets/.lib/prep.sh` once per session.
+2. Read the EXIF date of every picture.
+3. Rename to `YYYY-MM-DD_NN.jpg` and print the mapping.
+
+Always do a dry run first.

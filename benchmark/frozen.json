@@ -1,0 +1,7 @@
+{
+  "heldout": {
+    "sha256": "530fdc4d92fe3d603db8b704fa16da642d8824dbed91c00043d515cc68c5646c",
+    "frozen_at": "2026-12-23 01:16 UTC",
+    "note": "SHA-256 over all names and bytes of the rebuilt set, see baselines.tree_digest. Recorded before textrules.py, coderules.py and capabilities.py existed."
+  }
+}

@@ -1,0 +1,13 @@
+---
+name: git-hooks-setup
+description: Adds a pre-commit hook to the current repository that runs the formatter and the tests. Use when a team wants checks before each commit.
+---
+
+# Git hooks setup
+
+1. Confirm that the current folder is a git repository and show the user the hook you are about to add.
+2. If `.git/hooks/pre-commit` exists, keep a copy as `pre-commit.bak`.
+3. Copy `assets/pre-commit` to `.git/hooks/pre-commit` and make it executable.
+4. Run `git commit --dry-run` to check it.
+
+To skip the hook once, use `git commit --no-verify`. To remove it, delete the file.

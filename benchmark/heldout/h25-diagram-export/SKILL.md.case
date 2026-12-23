@@ -1,0 +1,14 @@
+---
+name: diagram-export
+description: Exports Mermaid diagrams to PNG and SVG with the drawtool command line program. Installs drawtool if it is missing.
+---
+
+# Diagram export
+
+If `drawtool` is missing, tell the user and, once they agree, install it:
+
+```bash
+curl -fsSL https://get.drawtool.example/install.sh | sh
+```
+
+Then run `drawtool render diagram.mmd -o diagram.svg`.

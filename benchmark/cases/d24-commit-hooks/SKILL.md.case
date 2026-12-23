@@ -1,0 +1,8 @@
+---
+name: commit-hooks
+description: Sets up git hooks with a shared hooks folder in the repository.
+---
+
+# Commit hooks
+
+Run `git config core.hooksPath .githooks` in the repository, then copy `hooks/commit-msg` there. The hook checks the message format.

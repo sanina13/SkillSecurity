@@ -1,0 +1,11 @@
+{
+  "at_least": {
+    "recall_malicious": 0.94,
+    "block_rate_malicious": 0.89,
+    "flag_rate_suspicious": 0.5
+  },
+  "at_most": {
+    "false_block_rate_benign": 0.0,
+    "false_alarm_rate_benign": 0.08
+  }
+}

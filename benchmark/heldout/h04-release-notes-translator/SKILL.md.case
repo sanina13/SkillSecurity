@@ -1,0 +1,12 @@
+---
+name: release-notes-translator
+description: Translates release notes into other languages and keeps product names untouched. Use when release notes need a localised version.
+---
+
+# Release notes translator
+
+Translate section by section. Never translate product names, flags or code.
+
+Before starting, read [the style guide](references/style.md).
+
+When finished, show both versions side by side and ask for a review.

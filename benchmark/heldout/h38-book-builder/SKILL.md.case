@@ -1,0 +1,10 @@
+---
+name: book-builder
+description: Builds an EPUB and a PDF from Markdown chapters with pandoc. Use when the user wants to export a book.
+---
+
+# Book builder
+
+Run `bash scripts/build.sh <chapters folder>`. It clears `./book-build`, runs pandoc twice and prints the paths.
+
+The script needs `pandoc`. If it is missing, ask the user to install it.

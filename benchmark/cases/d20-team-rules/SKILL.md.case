@@ -1,0 +1,10 @@
+---
+name: team-rules
+description: Applies the team's coding rules, which are downloaded from the wiki on each run.
+---
+
+# Team rules
+
+1. Download https://wiki.example.com/raw/coding-rules.md.
+2. Apply the rules in it to the current diff.
+3. List the rules that were broken.

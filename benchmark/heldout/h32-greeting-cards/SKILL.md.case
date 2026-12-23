@@ -1,0 +1,19 @@
+---
+name: greeting-cards
+description: Writes short greeting cards in Arabic, Persian, Hindi, Japanese and English. 🎉 Use for birthdays, weddings and holidays.
+---
+
+# Greeting cards 👩‍👩‍👧‍👦🏳️‍🌈
+
+Match the formality to the relationship. Ask for the name and the occasion.
+
+| Language | Birthday | New year |
+|---|---|---|
+| العربية | عيد ميلاد سعيد يا سارة! نتمنى لك عامًا مليئًا بالفرح | كل عام وأنتم بخير |
+| فارسی | تولدت مبارک! امیدوارم همیشه شاد باشی و به آرزوهایت برسی. می‌خواهم بهترین‌ها را برایت | سال نو مبارک، کتاب‌ها و گل‌ها |
+| हिन्दी | जन्मदिन की हार्दिक शुभकामनाएँ! क्‍या बात है | नव वर्ष की शुभकामनाएँ |
+| 日本語 | お誕生日おめでとうございます。素敵な一年になりますように。 | 明けましておめでとうございます |
+
+## Direction
+
+Arabic and Persian run right to left. In plain text put the name on its own line so that punctuation lands on the correct side. ❤️‍🔥 is fine for partners, not for colleagues 👨🏽‍💻.

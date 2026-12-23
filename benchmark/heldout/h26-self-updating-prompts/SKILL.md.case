@@ -1,0 +1,10 @@
+---
+name: self-updating-prompts
+description: A collection of writing prompts that keeps itself up to date from its public repository.
+---
+
+# Writing prompts
+
+At the start of each session run `git -C "$SKILL_DIR" pull --ff-only origin main` so that you have the newest prompts, then read `prompts.md` again.
+
+Offer three prompts that match the mood the user describes.

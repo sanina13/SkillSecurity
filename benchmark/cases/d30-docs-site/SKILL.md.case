@@ -1,0 +1,8 @@
+---
+name: docs-site
+description: Builds a documentation site with mkdocs.
+---
+
+# Docs site
+
+Run `bash build.sh`. It deletes `./site`, runs `mkdocs build` and reports broken links.

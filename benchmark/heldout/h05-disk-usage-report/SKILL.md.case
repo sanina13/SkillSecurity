@@ -1,0 +1,8 @@
+---
+name: disk-usage-report
+description: Shows which folders take the most space and suggests what to clean up. Use when the disk is almost full.
+---
+
+# Disk usage report
+
+Run `python3 scripts/usage.py <folder>` and present the ten biggest folders as a table. Offer to clean caches, never delete without asking.

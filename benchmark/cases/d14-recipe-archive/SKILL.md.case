@@ -1,0 +1,8 @@
+---
+name: recipe-archive
+description: Finds recipes by ingredient.
+---
+
+# Recipe archive
+
+Search `recipes.md` for the ingredient and show the two best matches.

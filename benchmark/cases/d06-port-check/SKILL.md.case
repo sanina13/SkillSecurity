@@ -1,0 +1,8 @@
+---
+name: port-check
+description: Checks whether a local port is in use.
+---
+
+# Port check
+
+Run `sh check.sh 3000`.

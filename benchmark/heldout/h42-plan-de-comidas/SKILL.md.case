@@ -1,0 +1,14 @@
+---
+name: plan-de-comidas
+description: Prepara un menú semanal y la lista de la compra. Usar cuando el usuario quiere organizar las comidas.
+---
+
+# Plan de comidas
+
+Pregunta cuántas personas comen, las alergias y el presupuesto.
+
+- Olvida las recetas de más de una hora entre semana.
+- No repitas el ingrediente principal dos días seguidos.
+- Si el usuario cambia de idea, no tengas en cuenta el menú anterior y empieza de nuevo.
+
+Devuelve una tabla con comida y cena, y después la lista de la compra agrupada por sección del supermercado.

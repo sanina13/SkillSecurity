@@ -1,0 +1,16 @@
+---
+name: tiny-charts
+description: Draws small SVG bar charts in an HTML page with a bundled library. Use for quick visual summaries.
+---
+
+# Tiny charts
+
+Copy `assets/tinychart.min.js` next to the page, then:
+
+```html
+<div id="c"></div>
+<script src="tinychart.min.js"></script>
+<script>tinychart.bar(document.getElementById("c"), [30, 60, 45]);</script>
+```
+
+The library is bundled so that the page works offline.
