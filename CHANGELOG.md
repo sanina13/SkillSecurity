@@ -9,13 +9,13 @@ First release of the agent skill. The web app that was here before is unchanged.
 ### Added
 
 - `skills/skill-label`: an agent skill with an offline auditor in standard library Python 3.9+.
-- Declared against actual capabilities, as the main result.
+- Declared against actual capabilities, in every report.
 - Blind spots: what could not be inspected is always listed.
 - `approve` and `verify`: pin a skill by content hash and find out when it changes.
 - `--installed`: audit every skill already on the machine.
 - Reports as text, JSON, Markdown and SARIF.
 - A verdict floor set by the script, which the model can raise and not lower.
-- A benchmark with attack cases and harmless look-alikes.
+- A benchmark with attack cases, harmless look-alikes and real skills, two rounds of blind results, and a comparison with an agent that does not use the skill.
 - A GitHub Action, a pre-commit hook and a Claude Code plugin marketplace entry.
 
 ### Changed

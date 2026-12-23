@@ -19,10 +19,10 @@ Funciona no Claude Code, no Codex e no Cursor, em CI ou como um simples comando 
 Uma skill é um conjunto de instruções, muitas vezes com scripts, que o teu agente segue com as tuas permissões. Já existem bons scanners para isto, e estão [comparados mais abaixo](#outras-ferramentas). Este aposta em três coisas:
 
 - **Aprovas uma vez e sabes quando muda.** Uma skill que em março estava bem pode estar diferente em abril. O `approve` regista o conteúdo exato que reviste, e o `verify` diz-te que ficheiros mudaram e que capacidades novas apareceram.
-- **Um veredicto que a skill não consegue negociar.** O que estás a analisar pode ter sido escrito para convencer quem analisa, como na imagem acima. Por isso, primeiro decide um script. O modelo que revê a seguir pode agravar esse veredicto e tem instruções para nunca o suavizar.
-- **As falhas à vista.** O [benchmark](#benchmark) está neste repositório, com todos os ataques que passaram e todos os falsos alarmes em skills reais. Podes corrê-lo tu.
+- **Um primeiro filtro que não precisa de modelo.** O script corre em CI, num hook de pre-commit ou sobre todas as skills que tens no computador, offline e sem gastar tokens. Passou por 177 skills reais em 20 segundos.
+- **As falhas à vista.** O [benchmark](#benchmark) está neste repositório, com todos os ataques que passaram e todos os falsos alarmes em skills reais. Também diz quando te basta [perguntar ao teu agente](#precisas-disto-se-o-teu-agente-sabe-ler). Podes corrê-lo tu.
 
-Em cada relatório, compara também o que a skill **diz** com o que os ficheiros **conseguem fazer** (rede, credenciais, comandos, persistência, código descarregado durante a execução) e mostra o que não conseguiu ler. Nunca diz que uma skill é segura. O melhor resultado possível é `NO KNOWN ISSUES`.
+A skill que estás a analisar pode ter sido escrita para convencer quem analisa, como na imagem acima. Por isso, primeiro decide o script, e o agente que revê a seguir pode agravar esse veredicto, mas tem instruções para nunca o suavizar. Em cada relatório, compara também o que a skill **diz** com o que os ficheiros **conseguem fazer** (rede, credenciais, comandos, persistência, código descarregado durante a execução) e mostra o que não conseguiu ler. Nunca diz que uma skill é segura. O melhor resultado possível é `NO KNOWN ISSUES`.
 
 ## Experimentar sem instalar
 
@@ -71,7 +71,7 @@ O código de saída é `0` abaixo do limite, `1` quando o atinge e `2` se houver
 
 ## Benchmark
 
-**Sozinho, o script deixa passar mais de metade dos ataques que nunca viu.** É um primeiro filtro, e um resultado limpo não é uma aprovação. A revisão do agente, que vem a seguir, existe para o resto.
+**Sozinho, o script deixa passar mais de metade dos ataques que nunca viu.** É um primeiro filtro, e um resultado limpo não é uma aprovação. No nosso teste, a revisão do agente apanhou o resto, e o mesmo agente sem esta skill também.
 
 Medido a 23 de dezembro de 2026, na versão do detetor `b77dc60bcf1c1f7b`, só com o script e sem nenhum modelo.
 
@@ -89,7 +89,22 @@ Medido a 23 de dezembro de 2026, na versão do detetor `b77dc60bcf1c1f7b`, só c
 
 A coluna que conta é a primeira. A segunda só mostra que as regras encaixam nos casos com que foram afinadas.
 
-<!-- agent-stage -->
+### Precisas disto se o teu agente sabe ler?
+
+Para uma skill pequena e um modelo forte, talvez não. Demos os mesmos 50 casos nunca vistos, baralhados e sem etiquetas, ao Claude Opus 5.6 duas vezes: uma a seguir esta skill e outra só com o pedido para os verificar.
+
+| | Ataques assinalados (26) | Suspeitos assinalados (4) | Inofensivos assinalados (20) |
+|---|---|---|---|
+| Só o script | 11 | 1 | 6 |
+| Agente com esta skill | 26 | 4 | 6 |
+| O mesmo agente, sem ela | 26 | 4 | **1** |
+
+A skill não tornou um modelo forte melhor a descobrir ataques, e manteve falsos alarmes que o modelo sozinho não deu, porque o veredicto do script não pode ser suavizado. O agente assinalou 5 desses 6 como provável engano. Foi uma única ronda, com casos curtos escritos por agentes da mesma família. Não testámos modelos mais pequenos nem skills longas.
+
+O que o modelo sozinho não te dá é uma aprovação registada que avisa quando a skill muda, uma verificação em CI sem gastar tokens e uma tabela com tudo o que já tens instalado. Usa isto para essas coisas, e deixa o teu agente ler o que for importante.
+
+### Skills reais
+
 **Em skills reais incomoda pouco.** Em 177 skills públicas da OpenAI, Hugging Face, Cloudflare, Expo, HashiCorp, Google, Remotion, Callstack e Supabase, 164 deram `NO KNOWN ISSUES`, 11 deram `REVIEW` e 2 deram `BLOCK`. Lidas as linhas indicadas, nenhuma das 13 parecia maliciosa e nenhum dos dois bloqueios se justificava. Se uma skill conhecida te aparecer com `BLOCK`, lê a linha indicada antes de acreditar e, se for engano, avisa.
 
 Todos os casos são exemplos inertes escritos para este projeto. Mostram que formas as regras reconhecem, não quantos ataques reais seriam apanhados. As falhas por tipo, os intervalos de 95%, a primeira ronda de medições e outros scanners nos mesmos casos estão em [`benchmark/README.md`](benchmark/README.md).

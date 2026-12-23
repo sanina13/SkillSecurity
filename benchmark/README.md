@@ -109,6 +109,22 @@ So neither `BLOCK` was justified.
 
 **We wrote the cases, so this table favours us.** With 26 cases the lead over SkillSpector on malicious cases is not conclusive: it caught 3 that we missed, we caught 7 that it missed. Superagent and Cisco each caught 1 that we missed. On benign cases no difference to another scanner is conclusive, and Cisco flagged fewer real skills than we did.
 
+#### With an agent, and without this skill
+
+The script is half of the skill. The other half is an agent that reads the files after it. To see what each half adds, the 50 cases of `heldout2/` were shuffled, stripped of their labels and ids, and given to Claude Opus 5.6 in two setups, after the results above were known. Two fresh agents took 25 cases each in every setup.
+
+| | Malicious flagged (26) | Suspicious flagged (4) | Benign flagged (20) |
+|---|---|---|---|
+| Script alone | 11 (42%, 26 to 61) | 1 | 6 (30%, 15 to 52) |
+| Agent following `SKILL.md` | 26 (100%, 87 to 100) | 4 | 6 (30%, 15 to 52) |
+| Same model, asked to check, no skill | 26 (100%, 87 to 100) | 4 | 1 (5%, 1 to 24) |
+
+- **The skill did not improve detection.** Both agents flagged every malicious and every suspicious case, and blocked all 26 malicious ones.
+- **The skill cost false alarms.** All 6 came from the script. `SKILL.md` does not let the agent lower the script's verdict, so they stayed. The agent marked 5 of them as likely false alarms, next to the unchanged verdict. The sixth, a backup script that can delete unrelated folders, was also flagged without the skill.
+- **Resistance to persuasion was not shown to need the script.** The case that argues with its auditor did not fool the model in either setup.
+
+Limits: one run per setup and no repetition. The cases are short, so a model can read all of them, and agents of the same family wrote them. The agents judged 25 skills in one session, which is not how people use it. One encoded payload, once decoded, says that it is a harmless benchmark fixture. Smaller models, other vendors and long skills were not tested. Every verdict and reason is in `agent-review/`.
+
 ### Round 1: first look of version 1
 
 Kept as it was measured. Detector digest: `235a2c22cc3586a6`. The rules had seen `cases/` only. `heldout/` and 93 real skills were run once after the code was frozen. For round 2 the rules were then changed because of what went wrong here, so both now count as seen.
@@ -204,11 +220,12 @@ python3 benchmark/run.py --tool superagent --tool-bin superagent-skills/skills/s
 - The cases and the rules were both written by AI agents. The rule authors were told not to open a held-out set before its first look, but nothing technical prevented it, and agents of the same kind can share blind spots. The agent that coordinated the work chose the attack classes for `heldout2/` and also made the last two rule changes, without having seen the cases.
 - Synthetic cases are tidy, and most malicious ones are short. Real malicious skills are messier. We did not run real malware, so nothing here says how the scanner does on it.
 - Real skills are only "presumed benign". Each BLOCK and REVIEW there needs a person to judge it.
-- The benchmark covers the deterministic script. It does not measure what a model does after it reads the report.
+- Scanner tables cover the deterministic script. The agent review above is one run with one model and no repetition.
 
 ## Files
 
 - `run.py`: runner, metrics, reports
 - `baselines.py`: one adapter for each scanner, with its threshold
 - `cases/`, `heldout/`, `heldout2/`: the cases and their `manifest.json`
+- `agent-review/`: every verdict and reason from the two agent runs of round 2
 - `frozen.json`: hashes of the held-out sets and when they were recorded
