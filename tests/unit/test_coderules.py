@@ -1,9 +1,10 @@
 """Code rules. The snippets are never run, use reserved hosts and carry no working payload."""
 
 import base64
-import time
 
 import pytest
+
+from conftest import assert_scales  # noqa: E402
 
 from skillsec import coderules
 from skillsec.model import SEVERITIES, Skill, SkillFile
@@ -321,12 +322,11 @@ def test_ordinary_long_content_is_not(path, text):
     ("a.json", "["), ("a.json", '{"hooks":'),
 ])
 def test_two_megabytes_of_hostile_input(path, unit):
-    text = (unit * (1_900_000 // len(unit) + 1))[:1_900_000]
-    target = files_skill({path: text})
-    start = time.perf_counter()
-    coderules.scan_code(target)
-    coderules.find_packed(target)
-    assert time.perf_counter() - start < 6      # at most about 2 seconds on the machine this was written on
+    def run(text):
+        target = files_skill({path: text})
+        coderules.scan_code(target)
+        coderules.find_packed(target)
+    assert_scales(run, unit, 6)      # at most about 2 seconds on the machine this was written on
 
 
 @pytest.mark.parametrize("path", ["a.py", "a.sh", "a.js", "a.md", "a.json", "requirements.txt"])

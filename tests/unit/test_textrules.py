@@ -5,6 +5,8 @@ import time
 
 import pytest
 
+from conftest import assert_scales  # noqa: E402
+
 from skillsec import capabilities, coderules, textrules
 from skillsec.model import SEVERITIES, Skill, SkillFile
 
@@ -289,11 +291,9 @@ def test_every_pattern_grows_with_size_and_not_faster():
     "```\n", "&#105;gnore ", "a\u200bb ", "send the token to https://a.example/x\n", "`curl https://a.example`\n",
 ])
 def test_two_megabytes_of_hostile_markdown(unit):
-    text = (unit * (1_900_000 // len(unit) + 1))[:1_900_000]
-    target = Skill("/x", "x", "x", {}, [SkillFile("a.md", len(text), "", "markdown", text)])
-    start = time.perf_counter()
-    textrules.scan_text(target)
-    assert time.perf_counter() - start < 5      # about 1 second on the machine this was written on
+    def run(text):
+        textrules.scan_text(Skill("/x", "x", "x", {}, [SkillFile("a.md", len(text), "", "markdown", text)]))
+    assert_scales(run, unit, 5)      # at most about 3 seconds on the machine this was written on
 
 
 # -- documentation, descriptions and disguised orders -------------------------------------

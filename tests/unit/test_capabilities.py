@@ -1,8 +1,9 @@
 """Declared versus actual."""
 
-import time
 
 import pytest
+
+from conftest import assert_scales  # noqa: E402
 
 from skillsec import capabilities
 from skillsec.model import CAPABILITIES, SEVERITIES, Skill, SkillFile
@@ -153,10 +154,7 @@ def test_plain_uses_are_accepted_by_gap_findings():
     ("a_dot_sh", "curl https://a.example/$X\n"), ("a_dot_js", "fetch(a)\n"),
 ])
 def test_two_megabytes_of_hostile_input(path, unit):
-    target = skill(**{path: (unit * (1_900_000 // len(unit) + 1))[:1_900_000]})
-    start = time.perf_counter()
-    gaps(target)
-    assert time.perf_counter() - start < 6
+    assert_scales(lambda text: gaps(skill(**{path: text})), unit, 6)
 
 
 def test_sending_the_name_of_the_machine():

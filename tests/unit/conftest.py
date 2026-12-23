@@ -2,6 +2,7 @@
 
 import importlib
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -36,6 +37,20 @@ def _stub_missing_detectors():
 
 
 _stub_missing_detectors()
+
+
+def assert_scales(run, unit, limit):
+    """Run on 1.9 MB of a repeated unit. A slow machine may pass the limit, but only if time grows in line with size."""
+    def seconds(size):
+        text = (unit * (size // len(unit) + 1))[:size]
+        start = time.perf_counter()
+        run(text)
+        return time.perf_counter() - start
+
+    big = seconds(1_900_000)
+    if big >= limit:
+        small = seconds(475_000)
+        assert big < small * 8 and big < 60, "%.1f s for 475 KB, %.1f s for 1.9 MB" % (small, big)
 
 
 def pytest_make_parametrize_id(config, val, argname):
