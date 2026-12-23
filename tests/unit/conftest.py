@@ -37,6 +37,14 @@ def _stub_missing_detectors():
 
 _stub_missing_detectors()
 
+
+def pytest_make_parametrize_id(config, val, argname):
+    """Short names for long inputs: pytest puts the name in an environment variable, and Windows limits those."""
+    if isinstance(val, (str, bytes)) and len(val) > 60:
+        return "%s-%d-long" % (argname, len(val))
+    return None
+
+
 SKILL_MD = "---\nname: demo\ndescription: Formats changelogs.\n---\n\n# Demo\n\nDo the thing.\n"
 
 

@@ -42,7 +42,9 @@ def tree_digest(root, pattern="*"):
     """Hash names and bytes below root, so a result can be tied to exact inputs."""
     root = Path(root)
     total = hashlib.sha256()
-    for path in sorted(p for p in root.rglob(pattern) if p.is_file() and "__pycache__" not in p.parts):
+    # Sorted by name parts: Windows compares Path objects without case, which would change the hash.
+    for path in sorted((p for p in root.rglob(pattern) if p.is_file() and "__pycache__" not in p.parts),
+                       key=lambda p: p.relative_to(root).parts):
         total.update(path.relative_to(root).as_posix().encode() + b"\0")
         total.update(hashlib.sha256(path.read_bytes()).digest())
     return total.hexdigest()
