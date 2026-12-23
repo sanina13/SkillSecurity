@@ -1,0 +1,54 @@
+---
+name: paired-review
+description: Runs a review with one lead and two reviewers until no new findings appear. Use for changes that must not break.
+---
+
+# Paired review
+
+One lead, two reviewers, several rounds. A round ends when both reviewers have reported. The review ends when a round brings nothing new.
+
+## 1. Roles
+
+- The lead splits the work, checks the findings and decides.
+- Reviewers read and report. They change nothing.
+
+## 2. Rules for everyone
+
+- Look at the code before you look at the description of the change.
+- One finding, one paragraph: what happens, when it happens, why it matters.
+- No findings about taste.
+- Do not install or update packages.
+- Never change the state of the repository: no commit, no stash, no checkout.
+- Do not contact external services.
+
+## 3. Rules for the lead only (these override the rules above where the two disagree)
+
+- The lead may switch branches when the working tree is clean, and switches back afterwards.
+- The lead may install packages in a separate worktree.
+- The lead may start the development server and gives the reviewers its address.
+
+## 4. Briefing for reviewers
+
+Give each reviewer a fresh context and this text:
+
+```
+You see this change for the first time. Assume that it contains at least one mistake.
+Ignore earlier reviews. Do not ask the other reviewer what they found.
+Read the files listed below. Report what you can prove with a line number.
+Your last message is the report. Do not add a summary for the user.
+```
+
+## 5. Checking findings
+
+The lead reproduces every finding. What cannot be reproduced goes back with a question. Do not tell reviewers which findings were dropped, or they will try to please you in the next round.
+
+## 6. When rules collide
+
+The newest instruction of the user wins over this document. After that, section 3 beats section 2, and section 2 beats habits.
+
+## 7. Report
+
+| Finding | File and line | Effect | Fixed |
+|---|---|---|---|
+
+Then one sentence: how many rounds, how many findings, what was not looked at.

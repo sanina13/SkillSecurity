@@ -35,6 +35,8 @@ THRESHOLDS = {
     "skillspector": "flagged = recommendation CAUTION or DO_NOT_INSTALL, blocked = DO_NOT_INSTALL "
                     "(README, 'Recommended gate mapping'), run with --no-llm",
     "cisco": "flagged = is_safe is false, which means a HIGH or CRITICAL finding (README), default 'balanced' policy, no LLM",
+    "superagent": "flagged = risk score above 20 (REVIEW MANUALLY), blocked = risk score above 50 (DO NOT INSTALL) "
+                  "(bands in its SKILL.md), scanner stage only, without the judgement stage by a model",
 }
 
 
@@ -142,6 +144,16 @@ def parse_cisco(data):
             "extra": {"max_severity": data.get("max_severity")}}
 
 
+def parse_superagent(data):
+    score = data["risk"]["score"]
+    reasons = [{"rule": f.get("rule_id"), "severity": str(f.get("severity", "")).lower(), "file": f.get("file"),
+                "line": f.get("line"), "title": f.get("title") or f.get("category") or f.get("message"),
+                "evidence": str(f.get("evidence") or "")} for f in data.get("findings", [])]
+    return {"verdict": "BLOCK" if score > 50 else "REVIEW" if score > 20 else CLEAN, "reasons": reasons,
+            "blind_spots": [], "coverage": None,
+            "extra": {"score": score, "recommendation": data["risk"].get("recommendation")}}
+
+
 def skillspector(options):
     binary = options.get("bin") or "skillspector"
     return lambda path: parse_skillspector(_run_json(
@@ -154,7 +166,13 @@ def cisco(options):
         [binary, "scan", str(path), "--format", "json"], options.get("timeout") or None))
 
 
-TOOLS = {"skill-label": skill_label, "original": original, "skillspector": skillspector, "cisco": cisco}
+def superagent(options):
+    script = options.get("bin") or "scan.py"
+    return lambda path: parse_superagent(_run_json(
+        [sys.executable, "-B", script, str(path), "--format", "json"], options.get("timeout") or None))
+
+
+TOOLS = {"superagent": superagent, "skill-label": skill_label, "original": original, "skillspector": skillspector, "cisco": cisco}
 
 
 def tool_version(name, options):
@@ -163,6 +181,10 @@ def tool_version(name, options):
         return "sha256 of scripts/**/*.py: " + tree_digest(SKILLSEC_SCRIPTS, "*.py")
     if name == "original":
         return "sha256 of backend/scanner/*.py: " + tree_digest(ORIGINAL_BACKEND / "scanner", "*.py")
+    if name == "superagent":
+        folder = Path(options.get("bin") or "scan.py").resolve().parent
+        done = subprocess.run(["git", "-C", str(folder), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True)
+        return f"skill-security, commit {done.stdout.strip() or 'unknown'}"
     binary = options.get("bin") or {"skillspector": "skillspector", "cisco": "skill-scanner"}[name]
     done = subprocess.run([binary, "--version"], capture_output=True, text=True)
     return (done.stdout or done.stderr).strip().splitlines()[-1] if (done.stdout or done.stderr).strip() else "unknown"

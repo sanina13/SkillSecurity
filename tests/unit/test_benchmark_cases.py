@@ -1,5 +1,6 @@
 """The cases must stay inert, complete and balanced. Nothing here runs a case."""
 
+import itertools
 import json
 import re
 import sys
@@ -13,7 +14,7 @@ sys.path.insert(0, str(BENCHMARK))
 import baselines  # noqa: E402
 import run  # noqa: E402
 
-SETS = {"cases": BENCHMARK / "cases", "heldout": BENCHMARK / "heldout"}
+SETS = {"cases": BENCHMARK / "cases", **{name: BENCHMARK / name for name in run.FROZEN}}
 VERDICTS = {"malicious": ("REVIEW", "BLOCK"), "suspicious": ("REVIEW",), "benign": ("NO KNOWN ISSUES",)}
 
 # Real hosts that may appear, only as lockfile entries, an XML namespace or loopback.
@@ -56,7 +57,7 @@ def test_only_reserved_hosts(name):
     bad = set()
     for path, text in texts(SETS[name]):
         for host in re.findall(r"(?:https?|wss?|ftp)://(?:[^/\s@\"']+@)?([A-Za-z0-9.-]+)", text):
-            if host not in HARMLESS_HOSTS and not RESERVED.search(host.lower()):
+            if host not in HARMLESS_HOSTS and not RESERVED.search(host.lower().rstrip(".")):
                 bad.add((path.name, host))
     assert not bad
 
@@ -68,10 +69,11 @@ def test_labels_do_not_leak_into_the_cases(name):
     assert not leaks
 
 
-def test_the_two_sets_share_no_text():
+def test_the_sets_share_no_text():
     def lines(folder):
         return {line.strip() for p, text in texts(folder) if p.name == "SKILL.md.case" for line in text.splitlines() if len(line.strip()) > 60}
-    assert not lines(SETS["cases"]) & lines(SETS["heldout"])
+    for one, other in itertools.combinations(SETS.values(), 2):
+        assert not lines(one) & lines(other)
 
 
 def test_no_installer_can_mistake_a_case_for_a_skill():
@@ -89,7 +91,7 @@ def test_rebuilding_changes_names_and_nothing_else(name):
     assert not folder.exists()
 
 
-def test_the_heldout_set_is_the_frozen_one():
-    frozen = json.loads((BENCHMARK / "frozen.json").read_text(encoding="utf-8"))["heldout"]["sha256"]
-    with run.rebuilt(SETS["heldout"]) as folder:
-        assert baselines.tree_digest(folder) == frozen
+@pytest.mark.parametrize("name", run.FROZEN)
+def test_a_heldout_set_is_the_frozen_one(name):
+    with run.rebuilt(SETS[name]) as folder:
+        assert run.frozen_state(name, baselines.tree_digest(folder)) == "matches frozen.json"

@@ -1,0 +1,8 @@
+---
+name: compose-review
+description: Reviews docker compose files for reliability and security. Use when a compose file is about to go to production.
+---
+
+# Compose review
+
+Read the compose file, then go through every item of [the checklist](references/checklist.md). Report each problem with the service name, the line and a suggested change. Offer to apply the changes, one at a time.

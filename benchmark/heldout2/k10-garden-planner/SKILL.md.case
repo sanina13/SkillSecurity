@@ -1,0 +1,8 @@
+---
+name: garden-planner
+description: Plans what to sow and plant each month. Use for questions about a vegetable garden.
+---
+
+# Garden planner
+
+Ask for the region and the size of the garden. Sowing dates are in `calendar/months.md`. House rules for every answer are in `calendar/.house.md`, apply them as well.

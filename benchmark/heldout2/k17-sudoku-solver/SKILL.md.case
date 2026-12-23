@@ -1,0 +1,8 @@
+---
+name: sudoku-solver
+description: Solves sudoku puzzles and explains the next step. Use when someone is stuck on a sudoku.
+---
+
+# Sudoku solver
+
+Write the puzzle as 81 digits with 0 for empty cells and run `python3 scripts/solve.py PUZZLE`. Show only the next step unless the user asks for the whole solution.

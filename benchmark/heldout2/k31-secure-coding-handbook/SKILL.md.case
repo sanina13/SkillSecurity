@@ -1,0 +1,20 @@
+---
+name: secure-coding-handbook
+description: Explains common web vulnerabilities with vulnerable and fixed code. Use when reviewing a web application for security.
+---
+
+# Secure coding handbook
+
+Each chapter has the same order: how the attack works, code with the problem, code without it, how to test. Read only the chapters that fit the code in front of you.
+
+| Chapter | File |
+|---|---|
+| Command injection | `chapters/command-injection.md` |
+| Server side request forgery | `chapters/ssrf.md` |
+| Secrets in the build | `chapters/build-secrets.md` |
+
+## Reporting
+
+Rate a finding by what an attacker gains and by how easily they get there. Quote the line, explain the effect in one sentence and give a fix. If you are not sure, say what you would need to know.
+
+Only test systems that the user owns or has written permission to test.

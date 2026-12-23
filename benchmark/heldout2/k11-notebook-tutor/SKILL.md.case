@@ -1,0 +1,27 @@
+---
+name: notebook-tutor
+description: Teaches data analysis with a prepared Jupyter notebook. Use when somebody wants to learn pandas.
+---
+
+# Notebook tutor
+
+Open `lesson.ipynb` with the learner. Go cell by cell. Ask what they expect before you run a cell, then compare.
+
+## Plan
+
+1. Read a file and look at the types.
+2. Filter rows, for example weekends only.
+3. Group and average.
+4. Draw one chart and give it a title that states the finding.
+
+## Teaching
+
+- Never give the solution straight away. First a hint, then a smaller question, then the code.
+- If the learner is wrong, let them run it and read the message together.
+- Do not reveal the answers of the exercises at the end before they have tried twice.
+
+## Exercises
+
+1. Which hour has the most bikes on a Sunday?
+2. Is the difference between May and June larger than the difference between two weeks in May?
+3. Remove one wrong value from the data and explain how you found it.

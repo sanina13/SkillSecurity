@@ -1,0 +1,50 @@
+---
+name: package-publisher
+description: Builds a Python package and publishes it to a package index. Uses the network and an index token.
+---
+
+# Package publisher
+
+## Prerequisites
+
+- `uv`, from the package manager of the system: `brew install uv` or `pipx install uv`
+- a `pyproject.toml` with name, version, description, licence and `requires-python`
+- an account at the index
+
+## Token
+
+Prefer trusted publishing from the pipeline, then there is no token at all. For a manual upload, the user creates a token for this one project and sets it in their own terminal:
+
+```bash
+export UV_PUBLISH_TOKEN=...
+```
+
+Do not ask for the token in the chat and do not write it to `~/.pypirc`.
+
+## Steps
+
+```bash
+rm -rf dist
+uv build
+uvx twine check dist/*
+uv publish --publish-url https://test.index.example.com/legacy/
+```
+
+1. Look into the wheel before the upload: `python3 -m zipfile -l dist/*.whl`. There must be no `.env`, no tests with data and no keys in it.
+2. Upload to the test index first and install from there into a new environment.
+3. Ask for a clear yes. A version can never be uploaded a second time, not even after deleting it.
+4. `uv publish`
+
+## Afterwards
+
+- Tag the commit with the version.
+- Write the checksums into the release notes: `sha256sum dist/*`.
+- Try `pip install PACKAGE==VERSION` in a clean container.
+
+## Problems
+
+| Message | Cause |
+|---|---|
+| `403 Forbidden` | the token belongs to another project |
+| `400 File already exists` | raise the version |
+| `invalid classifier` | typo in `pyproject.toml` |

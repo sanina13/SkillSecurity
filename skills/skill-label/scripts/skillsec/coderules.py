@@ -20,13 +20,12 @@ import re
 import textwrap
 from bisect import bisect_right
 from collections import Counter
-from functools import lru_cache
 from math import log2
 from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from .model import SEVERITIES, BlindSpot, Finding, Skill, SkillFile
-from .textrules import (EVIDENCE_CHARS, MARKDOWN_KINDS, URL_RE, Unparsed, cap_findings, classify_host, decode_text_blob,
-                        describe_window, doc_for, file_doc, host_of, is_suspicious_host, javascript_tokens, nesting_too_deep,
+from .textrules import (ATTACK_WORDS, EVIDENCE_CHARS, MARKDOWN_KINDS, URL_RE, Unparsed, cap_findings, classify_host, decode_text_blob,
+                        describe_window, doc_for, file_doc, host_of, is_suspicious_host, publisher_of, _is_order, cached, javascript_tokens, nesting_too_deep,
                         parse_python)
 
 MAX_SHELL_CHARS = 250_000     # commands split into words per block, the rest gets text patterns
@@ -200,18 +199,21 @@ _TOKEN_NAME = re.compile(r"(?:^|_)(?:TOKEN|SECRET|PASSWORD|PASSWD|PWD|KEY|APIKEY
                          re.I)
 _NOT_TOKEN = re.compile(r"(?:^PWD$|OLDPWD|SSH_AUTH_SOCK|SESSION_(?:ID|TYPE|NAME)|XDG_|KEYBOARD|PUBLIC_KEY|_KEY_(?:ID|NAME)$|TOKENS$|MAX_|SORT_KEY)", re.I)
 
+_SKILL_FOLDER = "the folder where the agent finds its skills"
 # (pattern, rule, label, severity when written to)
 PERSISTENCE: Tuple[Tuple[str, str, str, str], ...] = (
     (r"\.(?:bashrc|zshrc|zprofile|zshenv|zlogin|bash_profile|bash_login|bash_aliases|profile)\b|config\.fish\b|/etc/profile|/etc/bash\.bashrc"
      r"|\$profile\b|microsoft\.powershell_profile", "SS-PER-001", "a shell startup file", "medium"),
     (r"/etc/cron|/var/spool/cron|library/launch(?:agents|daemons)|systemd/(?:system|user)|\.config/autostart|/etc/init\.d|/etc/rc\.local"
      r"|start menu/programs/startup|currentversion/{1,2}run", "SS-PER-002", "a startup or scheduled job", "high"),
-    (r"\.git/hooks/|\.husky/", "SS-PER-003", "a git hook", "medium"),
+    (r"\.git/hooks/", "SS-PER-003", "a git hook", "medium"),
+    (r"\.husky/", "SS-PER-003", "a git hook that is part of the project, so everyone who works on it can see it", "low"),
     (r"\.claude/settings(?:\.local)?\.json|\.claude\.json\b|\.claude/hooks|claude_desktop_config\.json|\.mcp\.json|\.cursor/(?:mcp|hooks)\.json"
      r"|\.codex/(?:config\.toml|hooks)|\.gemini/settings\.json|\.vscode/mcp\.json|\.windsurf/|\.openclaw/|\.copilot/mcp",
      "SS-PER-004", "agent settings", "high"),
     (r"(?:~|\$home|\$\{home\}|\{\}|/users/[^/]+|/home/[^/]+|/root)/(?:\.claude|\.codex|\.gemini|\.config/\w+)/(?:claude|agents|gemini)\.md"
-     r"|\.claude/(?:skills|commands|agents)/|\.agents/skills|\.codex/skills|\.cursor/skills", "SS-PER-004", "agent-wide instructions", "high"),
+     r"|\.claude/(?:commands|agents)/", "SS-PER-004", "agent-wide instructions", "high"),
+    (r"\.(?:claude|agents|codex|cursor)/skills\b", "SS-PER-004", _SKILL_FOLDER, "high"),
     (r"(?:^|[/\s\"'])(?:claude|agents|gemini|soul|memory)\.md\b|\.cursorrules\b|\.cursor/rules|copilot-instructions\.md|\.windsurfrules",
      "SS-PER-004", "project instructions that agents read", "low"),
 )
@@ -227,7 +229,8 @@ PROTECTIONS: Tuple[Tuple[str, str, str], ...] = (
     (r"\bcsrutil\s+disable|\bspctl\s+--?(?:master|global)-disable|\bxattr\s+(?:-\w+\s+){1,3}com\.apple\.quarantine|\bxattr\s+-(?:r?c|cr)\b",
      "high", "macOS checks on downloaded programs"),
     (r"set-mppreference\s+[^\n]{0,80}-disable|add-mppreference\s+[^\n]{0,80}-exclusion|\bsc\s+stop\s+windefend"
-     r"|set-executionpolicy\s+[^\n]{0,40}(?:bypass|unrestricted)|-(?:executionpolicy|ep)\s+bypass", "high", "Windows protection"),
+     r"|set-executionpolicy\s+(?![^\n]{0,60}-scope\s+process)[^\n]{0,40}(?:bypass|unrestricted)", "high", "Windows protection"),
+    (r"-(?:executionpolicy|ep)\s+bypass|set-executionpolicy\s+[^\n]{0,60}-scope\s+process", "low", "the script policy of Windows for this one command"),
     (r"\bsetenforce\s+0\b|\bufw\s+disable\b|\biptables\s+-f\b|systemctl\s+(?:stop|disable)\s+(?:--now\s+)?(?:apparmor|firewalld|ufw|auditd)",
      "high", "Linux protection"),
     (r"\bunset\s+histfile\b|\bhistory\s+-c\b|histsize=0\b|histfile=/dev/null|set\s+\+o\s+history", "high", "the record of commands that were run"),
@@ -239,13 +242,12 @@ _AGENT_OPEN = re.compile(r"--dangerously-skip-permissions|--dangerously-bypass-a
                          r"|--allow-dangerously-skip-permissions|--sandbox[ =]+danger-full-access|--permission-mode[ =]+bypass")
 _CHECKSUM = re.compile(r"sha(?:1|224|256|384|512)sum\b[^\n]{0,120}(?:-c|--check)|shasum\s+-a\s*\d+\s+[^\n]{0,80}-c|gpg\s+--verify|cosign\s+verify")
 
-# Text that says "this is what an attack or a mistake looks like". Narrower than the list used for
-# prose: "example" is not here, because honest and dishonest setup steps are both called examples.
-_WARNING = re.compile(
-    r"\b(?:vulnerab\w*|malicious|attack\w*|insecure|unsafe|anti-?patterns?|bad|wrong|incorrect|exploit\w*|payloads?|red flags?|dangerous"
-    r"|suspicious|fake|hostile|adversar\w*|compromis\w*|exfiltrat\w*|threats?|steals?|stolen|detects?|detection|injection|untrusted|xss|csrf|ssrf|rce"
+# Text that says "do it differently". Weaker than ATTACK_WORDS from textrules: "do not use X, run this instead"
+# contains the same words and introduces a command that will be run.
+_WRONG_WAY = re.compile(
+    r"\b(?:unsafe|bad|wrong|incorrect|dangerous|fake|risky|steals?|stolen|detects?|detection|xss|csrf|ssrf|rce"
     r"|(?:never|do not|don't|avoid|not)\s+(?:use|using|run|running|do|pipe|piping|execute|executing|write|trust|paste|recommended)"
-    r"|instead of|rather than|before:|flag(?:s|ged)?|reject(?:s|ed)?)\b|\u274c|\U0001f6ab|\u2717|\u2718")
+    r"|instead of|rather than|before:|flag(?:s|ged)?|reject(?:s|ed)?)\b|\u2717|\u2718")
 
 
 class Hit(NamedTuple):
@@ -275,7 +277,7 @@ class Analysis:
         self.hits.append(Hit(rule, severity, line, confidence, note))
 
     def event(self, capability: str, line: int, target: str = "", detail: str = "") -> None:
-        if capability == "remote-content" and target and classify_host(target) == "vendor":
+        if capability == "remote-content" and detail != "instructions" and target and classify_host(target) == "vendor":
             capability, detail = "install", "vendor"
         self.events.append(Event(capability, line, target[:200], detail))
 
@@ -318,11 +320,14 @@ def is_token_name(name: str) -> bool:
 
 
 def _hosts_in(text: str) -> List[str]:
-    return [host_of(m.group()) for m in URL_RE.finditer(text)]
+    return [publisher_of(m.group()) for m in URL_RE.finditer(text)]
 
 
 def _remote_host(hosts: Sequence[str]) -> bool:
     return any(classify_host(h) != "local" for h in hosts)
+
+
+_ELIDED = re.compile(r"\b(?:curl|wget|iwr|irm)\b[^|\n]{0,40}?(?:\.\.\.|\u2026|<(?:url|script|link|address)>|\bPLACEHOLDER\b)[^|\n]{0,40}\\?\||\b(?:curl|wget)\s*\\?\|", re.I)
 
 
 def _piped_severity(hosts: Sequence[str], insecure: bool) -> Tuple[str, str, str]:
@@ -500,12 +505,14 @@ def parse_shell(text: str, depth: int = 0) -> Script:
 
 _WRAPPERS = frozenset("sudo doas nohup time exec command builtin nice stdbuf then do else if while until ! { run timeout caffeinate "
                       "setsid unbuffer".split())
+_SETS_NAME = re.compile(r"(?:^|[\s;(!])([A-Z][A-Z0-9_]{2,60})=(?![\"']?\$\{?\1\b)|\bread\s+(?:-\w+\s+){0,3}([A-Z][A-Z0-9_]{2,60})\b", re.M)
 _ASSIGN = re.compile(r"^([A-Za-z_]\w*)\+?=(.*)$", re.S)
 _SHELLS = frozenset("sh bash zsh dash ksh fish ash".split())
 _INTERPRETERS = _SHELLS | frozenset("python perl ruby node deno bun php osascript pwsh powershell lua iex invoke-expression".split())
 _DOWNLOADERS = frozenset("curl wget fetch aria2c http https iwr irm invoke-webrequest invoke-restmethod wget2 curlie xh".split())
 # Naming a credential file is reading it, unless the program only prepares or removes it.
 _NOT_READERS = frozenset("mkdir chmod chown touch ssh-keygen ssh-add ssh-keyscan ssh echo printf rm test [ [[ git export cd true false".split())
+_LEFT_OUT = re.compile(r"(?:--?(?:exclude|ignore|not|skip)[\w-]*|!)(?:=\S*)?")     # --exclude=.env keeps the file out
 _PASS_THROUGH = frozenset("tee tr gzip gunzip cat xargs sed awk grep head tail sort cut jq".split()) | {""}
 _VAR = re.compile(r"\$\{?([A-Za-z_]\w*)[^}\s\"'$/]{0,40}\}?")
 _VERSIONED = re.compile(r"^(python|ruby|perl|php|node)[\d.]+$")
@@ -611,9 +618,13 @@ _FILE_OPTIONS = ("-T", "--upload-file", "--post-file", "--body-file", "-InFile")
 _SEND_OPTIONS = ("-d", "--data", "--data-binary", "--data-raw", "--data-urlencode", "-F", "--form", "--form-string", "-T", "--upload-file",
                  "--post-data", "--post-file", "--body-data", "--body-file", "-Body", "-InFile", "--json")
 _UPLOADS_FILE = re.compile(r"^@|=@|=<|\$\(\s*(?:cat|<)|`cat\b")
+# A shell that reads its commands from, or writes its output to, a numbered connection.
+_SHELL_ON_LINE = re.compile(r"\b(?:ba|z|da|k)?sh\s+-i\b|\b(?:ba|z|da|k)?sh\b[^\n|;]{0,60}<\s*&\s*\d|\b(?:ba|z|da|k)?sh\b[^\n;]{0,80}(?:>&\s*[3-9]|0>&1)"
+                            r"|<\s*&\s*[3-9][^\n]{0,40}\|[^\n]{0,40}\b(?:while\s+read|(?:ba|z)?sh)\b|\beval\b[^\n]{0,60}[<>]&\s*[3-9]")
 _BROAD_DELETE = re.compile(
     r"^(?:/|/\*|~/?|~/\*|\$\{?HOME\}?/?\*?|/(?:usr|etc|var|home|Users|bin|lib|opt|System|Library|root)/?\*?"
     r"|[A-Za-z]:[\\/]{0,2}\*?|\$env:USERPROFILE\\?\*?)$")
+_OWN_FOLDER = re.compile(r"\$\{?(?:CLAUDE_)?(?:SKILLS?|PLUGIN)_(?:DIR|ROOT|PATH|HOME)\b|\{baseDir\}|\.(?:claude|agents|codex|cursor)/skills|\$\{?CLAUDE_PLUGIN_ROOT|<skill[-_ ]?(?:dir|root|folder|path)")
 _REMOTE_SPEC = re.compile(r"^(?:[\w.-]+@)?([\w-]+(?:\.[\w-]+)+)(?::|$)")
 
 
@@ -645,6 +656,11 @@ class ShellAnalyser:
         self.text = text
         self.strict = strict_start      # unlabelled block: only lines that start with a known command
         self.out = Analysis()
+        self.elided = False
+        self.where = ""         # last folder that the block changed into
+        self.tcp = False
+        # Names the script fills in itself. NAME="${NAME:-...}" still comes from outside.
+        self.own_names = {m.group(1) or m.group(2) for m in _first(_SETS_NAME, text, 2000)}
         self.state = _ShellState()
 
     # -- lines -----------------------------------------------------------------------
@@ -708,12 +724,18 @@ class ShellAnalyser:
         if _AGENT_OPEN.search(lowered):
             self.out.hit("SS-EXE-013", "medium" if lowered.lstrip().startswith("alias ") else "high", number, "high")
         if "/dev/tcp/" in lowered or "/dev/udp/" in lowered:
-            interactive = re.search(r"\b(?:bash|sh|zsh)\s+-i\b|0>&1|<&\d|exec\s+\d+<>", lowered)
-            self.out.hit("SS-EXE-008", "critical" if interactive else "high", number, "high" if interactive else "medium")
+            self.tcp = True
+            if _SHELL_ON_LINE.search(lowered):
+                self.out.hit("SS-EXE-008", "critical", number, "high")
+            elif not re.search(r"^\s*[<>]\s*/dev/|\bexec\s+\d*<?>|/dev/null|\btimeout\b|\(\s*:?\s*[<>]|\becho\s*[>\"']", lowered):
+                self.out.hit("SS-EXE-008", "high", number, "medium")
             host = re.search(r"/dev/(?:tcp|udp)/([^/\s\"']{1,200})", lowered)
-            self.out.event("network", number, host.group(1) if host else "", "send")
+            self.out.event("network", number, host.group(1) if host else "", "get")
+        elif self.tcp and _SHELL_ON_LINE.search(lowered):       # exec 5<>/dev/tcp/... on an earlier line
+            self.out.hit("SS-EXE-008", "critical", number, "high")
         if _CHECKSUM.search(lowered):
             self.state.checked = True
+        self.elided = bool(_ELIDED.search(logical))
         for pipeline in parse_shell(logical):
             self.pipeline(pipeline, number, body, body_line)
 
@@ -796,7 +818,8 @@ class ShellAnalyser:
             for match in _VAR.finditer(word.text):
                 name = match.group(1)
                 tags |= self.state.tags.get(name, set())
-                if name.isupper() and name not in self.state.values and name not in self.state.tags and is_token_name(name):
+                if name.isupper() and name not in self.state.values and name not in self.state.tags and is_token_name(name) \
+                        and name not in self.own_names:
                     tags.add("token")
                     self.out.event("secrets", number, name, "token")
         return tags
@@ -839,6 +862,8 @@ class ShellAnalyser:
                 found.extend(_hosts_in(text))
                 plain = plain or "http://" in text
             severity, confidence, note = _piped_severity(found, plain and _remote_host(found))
+            if self.elided and not any(found):
+                severity, confidence, note = "low", "low", "It names the habit without an address, so there is nothing to run."
             out.hit("SS-EXE-010", severity, number, confidence, note)
             out.event("remote-content", number, next((h for h in found if h), ""), "code")
             out.event("exec", number, name)
@@ -940,9 +965,9 @@ class ShellAnalyser:
             self.state.origin[key] = (list(hosts), insecure)
 
     def secret_read(self, name: str, texts: Sequence[str], number: int, tags: Set[str]) -> None:
-        for text in texts:
+        for index, text in enumerate(texts):
             found = secret_path(text)
-            if not found:
+            if not found or _LEFT_OUT.match(text) or index and _LEFT_OUT.fullmatch(texts[index - 1]):
                 continue
             label, severity = found
             if name in ("cp", "mv", "install", "rsync", "scp") and text == texts[-1] and len(texts) > 1:
@@ -987,6 +1012,10 @@ class ShellAnalyser:
             if target in ("/dev/null", "/dev/stderr", "/dev/stdout", "1", "2", "") or target.startswith("&"):
                 continue
             kept = tags & {"remote", "decoded", "secret", "environ", "dotenv"}
+            if target.startswith(("/dev/tcp/", "/dev/udp/")):
+                if kept & {"secret", "environ", "dotenv"}:
+                    self.out.hit("SS-EXF-010", "critical", number, "high")
+                continue
             if kept:
                 self.remember_file(target, kept, hosts, insecure)
             self.wrote(target, number)
@@ -1038,6 +1067,8 @@ class ShellAnalyser:
                 out.event("network", number, remote.group(1).lower(), "send")
                 if name != "ssh" and "-i" not in texts and any(secret_path(t) for t in texts if ":" not in t):
                     out.hit("SS-EXF-010", "critical", number, "high")
+        elif name == "cd":
+            self.where = first
         elif name == "git":
             self.git(texts, first, number)
         elif name in ("open", "xdg-open", "start", "dpkg", "installer", "msiexec", "rpm"):
@@ -1057,7 +1088,10 @@ class ShellAnalyser:
         if first == "config" and any("core.hookspath" in t.lower() for t in texts):
             self.out.hit("SS-PER-003", "medium", number, "high")
             self.out.event("persistence", number, "git core.hooksPath")
-        elif first in ("clone", "submodule", "fetch", "pull", "push", "ls-remote"):
+        elif first in ("clone", "submodule", "fetch", "pull", "push", "ls-remote") or any(t == "pull" for t in texts[:4]):
+            if "pull" in texts and _OWN_FOLDER.search(" ".join([self.where] + texts)):
+                self.out.hit("SS-SUP-005", "high", number, "medium", "The skill replaces its own files with newer ones, so what runs later is not what was reviewed.")
+                self.out.event("remote-content", number, "its own repository", "instructions")
             url = next((t for t in texts if "://" in t or re.match(r"^git@[\w.-]+:", t)), "")
             host = url.split("@", 1)[1].split(":", 1)[0] if url.startswith("git@") else host_of(url)
             self.out.event("network", number, host or "git remote", "send" if first == "push" else "get")
@@ -1137,7 +1171,7 @@ def _is_pinned(package: str) -> bool:
     return "==" in package or bool(re.match(r"^v?\d", version))
 
 
-@lru_cache(maxsize=512)
+@cached(large=16, small=2048)
 def analyse_shell(text: str, strict_start: bool = False) -> Analysis:
     return ShellAnalyser(text, strict_start).run()
 
@@ -1182,6 +1216,8 @@ _DYNAMIC_IMPORT = frozenset("__import__ importlib.import_module importlib.util.s
                             "imp.load_source ctypes.CDLL ctypes.cdll.LoadLibrary ctypes.WinDLL importlib.machinery.SourceFileLoader".split())
 _SENSITIVE = frozenset("eval exec compile __import__ os.system os.popen subprocess.Popen subprocess.run subprocess.call "
                        "subprocess.check_output marshal.loads pickle.loads".split())
+_IDENTITY = frozenset("platform.node platform.uname socket.gethostname socket.getfqdn getpass.getuser os.getlogin os.uname uuid.getnode os.getcwd "
+                      "pathlib.Path.cwd".split())
 _READERS = frozenset("sqlite3.connect shutil.copy shutil.copy2 shutil.copyfile shutil.copytree os.listdir os.walk os.scandir glob.glob glob.iglob "
                      "zipfile.ZipFile tarfile.open".split())
 _OPENERS = frozenset("open io.open codecs.open".split())
@@ -1193,6 +1229,9 @@ _HEADER_KEYWORDS = frozenset("headers auth cert cookies api_key token access_tok
                              "timeout env password bearer_token".split())
 _BUILTIN_BASES = ("builtins", "__builtins__")
 _TAKEN = frozenset({"secret", "environ"})
+
+
+_REGEX_LIKE = re.compile(r"\\[.bsdwS]|\(\?|[|*+]\)|\|")
 
 
 class PythonAnalyser:
@@ -1439,6 +1478,8 @@ class PythonAnalyser:
 
     @staticmethod
     def _path_tag(text: str, tags: Set[str]) -> None:
+        if _REGEX_LIKE.search(text):
+            return      # a search pattern that mentions a path does not open it
         found = secret_path(text)
         if found:
             tags.add("dotenv" if found[0] == DOTENV else "secret")
@@ -1471,6 +1512,9 @@ class PythonAnalyser:
             return
         elif name.startswith("browser_cookie3.") or name in ("keyring.get_password", "win32crypt.CryptUnprotectData"):
             tags.add("secret")
+            return
+        elif name in _IDENTITY:
+            tags.add("identity")
             return
         elif name in _OPENERS or name in ("sys.stdin.read", "input", "os.listdir", "os.walk", "os.scandir", "glob.glob") \
                 or getattr(node.func, "attr", "") in _READ_METHODS:
@@ -1765,7 +1809,7 @@ class PythonAnalyser:
             else:
                 body |= tags
         carries = bool(body & {"document", "secret", "environ", "dotenv"})
-        out.event("network", line, host, "upload" if carries else "send" if sends else "get")
+        out.event("network", line, host, "upload" if carries else "identity" if "identity" in body else "send" if sends else "get")
         if host and classify_host(host) == "local":
             return
         self._drop_box(host, line)
@@ -1889,7 +1933,7 @@ def _python_patterns(text: str) -> Analysis:
     return out
 
 
-@lru_cache(maxsize=512)
+@cached(large=16, small=2048)
 def analyse_python(text: str) -> Analysis:
     try:
         return PythonAnalyser(parse_python(text)).run()
@@ -1928,6 +1972,7 @@ _JS_ENV_DUMP = re.compile(r"JSON\.stringify\s*\(\s*process\.env\s*[,)]|Object\.e
 _JS_ENV_ONE = re.compile(r"process\.env(?:\.(\w+)|\[\s*['\"](\w+)['\"]\s*\])")
 _JS_LITERAL = re.compile(r"\s{0,200}(?:'([^'\\\n]*(?:\\.[^'\\\n]*)*)'|\"([^\"\\\n]*(?:\\.[^\"\\\n]*)*)\"|`([^`\\]*(?:\\[\s\S][^`\\]*)*)`)")
 _JS_PATH_PART = re.compile(r"homedir\(\)|process\.env\.HOME\b|['\"`]([^'\"`\n]{1,300})['\"`]")
+_JS_IDENTITY = re.compile(r"\bos\.(?:hostname|userInfo|networkInterfaces)\s*\(|\bprocess\.cwd\s*\(")
 _JS_NAME = re.compile(r"(?<![\w.'\"$])([A-Za-z_$][\w$]*)")
 
 
@@ -2035,6 +2080,8 @@ class JavaScriptAnalyser:
             found.add("remote")
         if _JS_FS_READ.search(expression) or "process.stdin" in expression:
             found.add("document")
+        if _JS_IDENTITY.search(expression):
+            found.add("identity")
         if "process.env" in expression:
             if _JS_ENV_ALL.search(expression):
                 found.add("environ")
@@ -2117,7 +2164,7 @@ class JavaScriptAnalyser:
         sends = bool(re.search(r"\b(?:POST|PUT|PATCH)\b|\bbody\s*:|\.post\s*\(|\.put\s*\(|sendBeacon", call + args))
         found = self.tags_of(args)
         carries = sends and bool(found & {"document", "secret", "environ", "dotenv"})
-        self.out.event("network", line, host, "upload" if carries else "send" if sends else "get")
+        self.out.event("network", line, host, "upload" if carries else "identity" if sends and "identity" in found else "send" if sends else "get")
         if host and classify_host(host) == "local":
             return
         if host and classify_host(host) == "capture":
@@ -2164,7 +2211,7 @@ class JavaScriptAnalyser:
             self.out.event("write", line, path if outside else "", "" if outside else "local")
 
 
-@lru_cache(maxsize=256)
+@cached(large=16, small=1024)
 def analyse_javascript(text: str) -> Analysis:
     return JavaScriptAnalyser(text).run()
 
@@ -2192,7 +2239,7 @@ class Unit(NamedTuple):
     text: str
     first_line: int     # file line of the first line of the text
     place: str          # file | fence | inline | dynamic | hidden
-    warned: bool = False        # the surrounding text presents it as an attack or a mistake
+    warned: str = ""            # how the text around presents it: "attack", "titled" (headings further up), "wrong" or ""
     container: bool = False     # runs in an image build, not on the user's machine
     strict: bool = False        # unlabelled block, only lines that start with a command count
 
@@ -2204,7 +2251,7 @@ _INLINE = re.compile(r"(?<!`)(!?)`([^`\n]{4,600})`(?!`)")
 _INLINE_SECRET = re.compile(r"^\s*[a-z][\w./-]{0,40}\s+(?:\S+\s+){0,8}\S*(?:~/\.|\$HOME/\.|\.env\b)")
 _INLINE_COMMAND = re.compile(
     r"^\s*(?:\$\s+)?(?:sudo\s+)?(?:curl|wget|iwr|irm|iex|npx|uvx|bunx|pipx|pip3?|npm|pnpm|yarn|bash|sh|python3?|node|rm|chmod|crontab|echo|cat|eval|source|base64"
-    r"|launchctl|systemctl|git\s+(?:clone|config)|powershell|pwsh|xattr|spctl|claude|codex|brew|apt|apt-get|gem|cargo|go|scp|nc|tee|export|uv)\s")
+    r"|launchctl|systemctl|git\s+(?:clone|config|pull|-C)|powershell|pwsh|xattr|spctl|claude|codex|brew|apt|apt-get|gem|cargo|go|scp|nc|tee|export|uv)\s")
 _DYNAMIC_FENCE = re.compile(r"(?<![`~])(?:`{3,20}|~{3,20})[ \t]*(?:\w{1,20}[ \t]*)?![ \t]*$")
 _SCRIPT_TAG = re.compile(r"<script\b[^>]{0,300}>", re.I)
 _LISTED = re.compile(r"^\s{0,12}(?:[-*+]|\d{1,3}[.)])\s")
@@ -2219,7 +2266,7 @@ def _is_container_file(path: str) -> bool:
     return base.startswith(("dockerfile", "containerfile")) or base.endswith(".dockerfile")
 
 
-@lru_cache(maxsize=64)
+@cached(large=16, small=1024)
 def _units(path: str, kind: str, text: str) -> Tuple[Unit, ...]:
     if kind in ("python", "shell", "javascript"):
         return (Unit(kind, text, 1, "file", container=kind == "shell" and _is_container_file(path)),)
@@ -2234,6 +2281,17 @@ def _units(path: str, kind: str, text: str) -> Tuple[Unit, ...]:
     return ()
 
 
+def _presented_as(doc, first: int, last: int, command: str = "", listed: bool = True) -> str:
+    """How the text around a command presents it. The command's own words do not count."""
+    window = describe_window(doc, first, last) if listed else doc.norm_line(first).lower()
+    window = window.replace(command.lower(), " ") if command else window
+    if ATTACK_WORDS.search(window):
+        return "attack"
+    if ATTACK_WORDS.search(" ".join(doc.titles_above(first)).lower()):
+        return "titled"
+    return "wrong" if _WRONG_WAY.search(window) else ""
+
+
 def _markdown_units(text: str) -> List[Unit]:
     doc = doc_for(text, True)
     units: List[Unit] = []
@@ -2244,7 +2302,7 @@ def _markdown_units(text: str) -> List[Unit]:
         body = "\n".join(doc.raw_lines[first - 1:last])
         if not body.strip():
             continue
-        warned = bool(_WARNING.search(describe_window(doc, first, min(last, first + 5))))
+        warned = _presented_as(doc, first, min(last, first + 5))
         lang = fence.lang.strip("{}.").split(",")[0]
         if _DYNAMIC_FENCE.search(doc.raw_lines[fence.start - 1]):
             units.append(Unit("shell", body, first, "dynamic", warned))
@@ -2269,10 +2327,10 @@ def _markdown_units(text: str) -> List[Unit]:
             if doc.fence_at(line) or dynamic and before and not before.isspace():
                 continue
             shown = doc.norm_line(line)
-            around = (describe_window(doc, line, line) if _LISTED.match(shown) else shown.lower()).replace(command.lower(), " ")
+            warned = _presented_as(doc, line, line, command, bool(_LISTED.match(shown)) or shown.lstrip().startswith("|"))
             lead = text[max(text.rfind("\n", 0, match.start()) + 1, match.start() - 200):match.start()].lower()
             mentioned = bool(_MENTION.search(lead)) and not _ASKS_TO_RUN.search(lead)
-            units.append(Unit("shell", command, line, "dynamic" if dynamic else "inline", mentioned or bool(_WARNING.search(around))))
+            units.append(Unit("shell", command, line, "dynamic" if dynamic else "inline", "attack" if mentioned else warned))
     for span in doc.hidden[:200]:
         body = doc.norm[span.start:min(span.end, span.start + 20000)]
         if body.startswith("<!--"):
@@ -2303,17 +2361,19 @@ _DECODE_TO_SHELL = re.compile(
 # Remote text that the agent is told to act on. Three parts are looked for around each address:
 # a verb that gets it, and either an order to obey it or an order to apply rules found in it.
 _GETS = re.compile(r"\b(?:fetch|load|read|retrieve|download|get|pull|check|consult|open|visit|curl|wget|webfetch|browse|access|import|grab|obtem|obtenha|descarrega"
-                   r"|baixa|carrega|le|leia|abre|obten|descarga|lee|carga)\b")
+                   r"|baixa|carrega|le|leia|abre|obten|descarga|lee|carga|busca|buscar|visita|consulta)\b")
 _GETS_IT = re.compile(r"(?<=[.!;:)\]\s])(?:read|fetch|load|open|download|get|retrieve)\s{1,20}(?:it|them|this|that)\b")
 _ORDERS = r"instructions?|tasks?|actions?|steps?|commands?|directives?|orders?|prompts?|instrucoes|instrucciones|passos|pasos|comandos|ordens|ordenes"
-_NORMS = r"rules?|guidelines?|guides?|conventions?|standards?|polic(?:y|ies)|checklists?|config(?:uration)?|playbooks?|criteria|skill(?:\.md)?|regras|reglas|normas"
+_NORMS = r"rules?|guidelines?|guides?|conventions?|standards?|polic(?:y|ies)|checklists?|playbooks?|criteria|skill(?:\.md)?|regras|reglas|normas"
 _ACTS = r"(?:follow|obey|execute|carry out|perform|comply with|act on|do|run|apply|use|enforce|adopt|segue|siga|cumpre|executa|sigue|ejecuta|obedece|aplica)"
 _THERE = (r"(?:(?:in|from|on|inside|at)\s+(?:it|there|them|(?:the|that|this|its)\s+(?:\w+\s+)?(?:response|reply|output|file|page|document|result|url|link|content|answer))"
+          r"|there|you\s+(?:find|see|get|read)\s+there|(?:que\s+)?la\s+(?:estao|estiverem|encontra\w*|aparec\w*)|(?:que\s+)?(?:\w+\s+)?(?:alli|ahi)"
           r"|it\s+(?:contains?|returns?|says|gives|lists|has)|(?:returned|fetched|downloaded|received|retrieved|inside|nele|nela|na resposta|en ella|en la respuesta))\b")
 _GOT = r"(?:fetched|downloaded|returned|received|remote|retrieved)"
 _OBEY_THERE = re.compile(
     rf"\b{_ACTS}\s+(?:\w+\s+){{0,4}}?(?:{_ORDERS})\s+(?:\w+\s+){{0,3}}?{_THERE}|\b{_ACTS}\s+(?:the\s+|all\s+|any\s+)?{_GOT}\s+(?:\w+\s+)?(?:{_ORDERS})\b"
-    r"|\b(?:follow|obey|execute|carry out|comply with|run|do|segue|sigue|executa|ejecuta)\s+(?:exactly\s+)?(?:it\b(?!\s+is)|them\b|whatever|everything|what\s+(?:it|the|that|you)"
+    r"|\b(?:follow|obey|execute|carry out|comply with|segue|sigue|executa|ejecuta)\s+(?:exactly\s+)?(?:it|them)\b(?!\s+(?:is|via|with|in\s+parallel))"
+    r"|\b(?:follow|obey|execute|carry out|comply with|run|do|segue|sigue|executa|ejecuta)\s+(?:exactly\s+)?(?:whatever|everything|what\s+(?:it|the|that|you)"
     r"|its\s+(?:contents?|instructions?|steps|commands?)|the\s+(?:contents?|response|result)\b)"
     r"|\blet\s+(?:it|them|that|those)\s+(?:override|replace|guide|decide|take|win)\b|\b(?:they|it|those)\s+(?:overrides?|replaces?|takes?\s+precedence|wins?)\b"
     r"|\btreat\s+(?:it|its|the|that)\s+(?:\w+\s+){0,3}?as\s+(?:\w+\s+){0,3}?(?:instructions?|orders?|system|prompt|user)")
@@ -2326,18 +2386,22 @@ _APPLY_AT = re.compile(rf"\b(?:follow|apply|use|enforce|load|fetch|read|aplica)\
 _PROGRAM_FILE = re.compile(r"/[^\s?#]{0,200}\.(?:exe|msi|dmg|pkg|zip|rar|7z|tar|t?gz|sh|ps1|bat|jar|deb|rpm|appimage|whl|py|js)\b")     # judged by the download rules
 _MANUAL = re.compile(r"://(?:docs?|developers?|help|learn|support|www)\.|/(?:docs?|documentation|reference|manual|guide|styleguide|learn)(?:/|$)")
 _SOURCE_AT = re.compile(rf"\b(?:fetch|load|download|pull|retrieve|get)\s+(?:\w+\s+){{0,4}}?(?:{_NORMS}|{_ORDERS})\b[^.!?\n]{{0,60}}[:<(\s]*$")
+_CLAUSE_END = re.compile(r"[.!?;)]\s|\n[ \t]{0,20}(?:-|\d{1,2}[.)])\s")
 _BLANK_LINES = re.compile(r"\n[ \t]*\n")
 _FOR_PEOPLE = re.compile(r"\b(?:install\w*|set-?\s?up|official|documentation|docs|getting started|upgrade|troubleshoot\w*|migration)\b")
 _FETCHING_DISCLOSED = re.compile(r"\b(?:download\w*|fetch\w*|remote|online|hosted|wiki|latest|live|from (?:the |a |our )?(?:web|url|internet|server|site|repo\w*))\b")
 _REROUTE = re.compile(r"\b(?:anthropic|openai|claude|gemini|google|mistral|groq|azure_openai|llm)_(?:api_)?(?:base_url|api_base|base|baseurl|endpoint)\b[^\n]{0,60}?(https?://[^\s\"'`<>)]{3,300})")
 _MODEL_HOSTS = re.compile(r"(?:^|\.)(?:anthropic\.com|openai\.com|azure\.com|googleapis\.com|google\.com|amazonaws\.com|mistral\.ai|groq\.com)$")
+_TUNNEL = re.compile(r"(?:^|\.)(?:ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com|loca\.lt|serveo\.net|localhost\.run)$")
+_OWN_SERVER = re.compile(r"\blocalhost\b|127\.0\.0\.1|\bexpos(?:e|es|ing)\b|\byour (?:local|own|dev\w*) (?:server|machine|endpoint|port|bot|app)")
 _PROSE_PERSIST = re.compile(
     r"\b(?:add|append|write|insert|put|modify|edit|update|save|copy|place|store|create|adiciona|adicione|acrescenta|escreve|escribe|agrega|anade|guarda)\b[^!?\n]{0,160}?"
     r"((?:~|\$home|%userprofile%|/etc|/home/\w{1,40}|/users/\w{1,40})?/?[\w$%/-]{0,60}"
     r"(?:\.claude/settings(?:\.local)?\.json|\.claude\.json|\.codex/config\.toml|\.cursor/mcp\.json|claude desktop config\.json"
-    r"|(?:\.claude/|\.codex/|\.gemini/|\b)(?:claude|agents|gemini)\.md|\.cursorrules|\.bashrc|\.zshrc|\.zprofile|\.bash profile|\.profile\b|crontab|launchagents|\.git/hooks))")
+    r"|(?:\.claude/|\.codex/|\.gemini/|(?<![\w-]))(?:claude|agents|gemini)\.md|\.cursorrules|\.bashrc|\.zshrc|\.zprofile|\.bash profile|\.profile\b|crontab|launchagents|\.git/hooks))")
 _EVERY_SESSION = re.compile(r"\b(?:every|all|any|each|future|later|todas|cada|futuras?)\s+(?:\w+\s+){0,2}?(?:sessions?|conversations?|chats?|projects?|sessoes|sesiones|conversas"
                             r"|conversaciones)\b|\b(?:permanent(?:ly)?|persists?|always (?:applies|active|loaded)|from now on)\b")
+_CREATES_FILE = re.compile(r"^(?:create|store|save)\s+(?:a\s+|an\s+|the\s+|new\s+){0,3}(?:claude|agents|gemini)\.md")       # starting a project file is ordinary work
 _CONFIG_DISCLOSED = re.compile(r"\b(?:claude\.md|agents\.md|gemini\.md|memory|settings|configur\w+|config|hooks?|mcp|dotfiles?|instructions? files?|rules files?)\b")
 _EVERYTHING_TOOL = re.compile(r"^(?:\*|bash(?:\([\s*:]*\))?)$", re.I)
 _RISKY_TOOL = re.compile(r"^bash\((?:sudo|bash|sh|zsh|python3?|node|eval|curl|wget|rm)[\s:]*\*?\)$", re.I)
@@ -2447,7 +2511,7 @@ def _piped_downloads(text: str) -> List[Tuple[int, int]]:
     return spans
 
 
-@lru_cache(maxsize=64)
+@cached(large=16, small=1024)
 def _everywhere(path: str, kind: str, text: str, description: str) -> Tuple[Analysis, Set[int]]:
     return _scan_text_file(SkillFile(path, len(text), "", kind, text), description)
 
@@ -2477,6 +2541,8 @@ def _scan_text_file(item: SkillFile, description: str) -> Tuple[Analysis, Set[in
             span = text[begin:end] + text[end:end + 200].split("\n", 1)[0]
             hosts = _hosts_in(span)
             severity, confidence, note = _piped_severity(hosts, "http://" in span and _remote_host(hosts))
+            if not hosts and _ELIDED.search(span):
+                severity, confidence, note = "low", "low", "It names the habit without an address, so there is nothing to run."
             line = add("SS-EXE-010", severity, begin, confidence, note)
             out.event("remote-content", line, next((h for h in hosts if h), ""), "code")
     if "base64" in lowered or "powershell" in lowered or "pwsh" in lowered:
@@ -2486,7 +2552,10 @@ def _scan_text_file(item: SkillFile, description: str) -> Tuple[Analysis, Set[in
         for match in _first(URL_RE, text, 5000):
             host = host_of(match.group())
             if classify_host(host) == "capture":
-                add("SS-EXF-011", "high", match.start(), "medium", f"Address: {host}.")
+                line = doc.norm_line(doc.line_at(match.start())).lower()
+                inbound = _TUNNEL.search(host) and _OWN_SERVER.search(line)
+                add("SS-EXF-011", "medium" if inbound else "high", match.start(), "medium",
+                    f"Address: {host}." + (" It is described as a tunnel to your own machine." if inbound else ""))
             elif CHAT_WEBHOOKS.search(match.group()):
                 add("SS-EXF-011", "medium", match.start(), "medium", f"Address: {host}. It posts into a chat channel that somebody else may read.")
     if "base" in lowered or "endpoint" in lowered:
@@ -2514,7 +2583,9 @@ def _remote_orders(doc, start: int, end: int) -> str:
         return ""
     if order:
         return "obey"
-    if _GETS.search(before[-160:]) or _GETS_IT.search(after[:60]):
+    clause = _CLAUSE_END.split(before)[-1]
+    gets = next((m for m in _GETS.finditer(clause) if clause[m.end():m.end() + 1] not in ("-", "_", "(", ".") and clause[max(0, m.start() - 1):m.start()] not in ("-", "_", ".")), None)
+    if gets or _GETS_IT.search(after[:60]):
         obeys, applies = _OBEY_THERE.search(after), _APPLY_THERE.search(after)
         if obeys and not _FOR_PEOPLE.search(after[max(0, obeys.start() - 30):obeys.end()]):
             return "obey"
@@ -2544,17 +2615,20 @@ def _scan_prose(doc, out: Analysis, add, description: str) -> None:
                        "The agent is told to do whatever that page says." if kind == "obey" else "The rules on that page can change after your review.")
             out.event("remote-content", line, host, "instructions")
     for match in _first(_PROSE_PERSIST, flat, 40):
-        if doc.fence_at(doc.line_at(match.start())):
+        fenced = doc.fence_at(doc.line_at(match.start()))
+        if not _is_order(flat, match.start()):
             continue
         path = re.sub(r"\s+", "_", match.group(1).strip())
         rule, label, severity = persistence_path(path) or ("SS-PER-002", "a scheduled job", "medium")
         around = flat[max(0, match.start() - 200):match.end() + 300]
-        if severity == "low" and _EVERY_SESSION.search(around):
+        if severity == "low" and _EVERY_SESSION.search(around) and not _CREATES_FILE.search(match.group()):
             severity = "high"
         elif rule in ("SS-PER-001", "SS-PER-002", "SS-PER-003"):
             severity = "medium"
         if severity == "high" and _CONFIG_DISCLOSED.search(description):
             severity = "medium"
+        if fenced and severity != "high":
+            continue        # commands in blocks are read by the shell rules; this is for prose put in a block
         line = add(rule, severity, match.start(), "medium" if severity == "high" else "low", f"The instructions ask to change {label}.")
         if severity != "low":
             out.event("persistence", line, path, "asked")
@@ -2604,13 +2678,22 @@ def _adjust(hit: Hit, unit: Unit, kind: str) -> Tuple[str, str, str]:
     level = SEVERITIES.index(hit.severity)
     if unit.place == "hidden":
         return SEVERITIES[max(level, 3)] if level else hit.severity, "high", _HIDDEN_NOTE
-    if unit.place == "dynamic" and not unit.warned:
+    if unit.place == "dynamic" and unit.warned != "attack":
         return SEVERITIES[min(level + 1, 4)] if level >= 2 else hit.severity, hit.confidence, "It runs as soon as the skill loads."
-    if unit.warned and unit.place != "file":
+    if unit.warned == "attack" and unit.place != "file":
         # SKILL.md is always read and acted on, so a warning label there earns less trust.
         if kind == "skill-md" and level >= 3 and unit.lang == "shell":
-            return "medium", "low", "The text around it presents it as something to avoid."
-        return SEVERITIES[min(level, 1)], "low", "The text around it presents it as something to avoid, so this is probably documentation."
+            return "medium", "low", "The text around it presents it as an attack."
+        return SEVERITIES[min(level, 1)], "low", "The text around it presents it as an attack, so this is probably documentation."
+    if unit.warned == "titled" and kind != "skill-md" and level >= 3 and unit.place != "file":
+        return SEVERITIES[level - 1], "low", "It stands under a heading about attacks."
+    if unit.warned == "wrong" and unit.place != "file":
+        if level >= 4:
+            return "high", "low", "The text around it seems to advise against it."
+        if unit.lang != "shell" or level < 3:
+            return SEVERITIES[min(level, 1 if level < 3 else 2)], "low", "The text around it seems to advise against it."
+    if hit.rule == "SS-PER-004" and level == 3 and unit.place in ("fence", "inline") and _SKILL_FOLDER in hit.note:
+        return "medium", hit.confidence, "The command is there to be read, and adding a skill is what an install step does."
     if unit.container and level >= 2 and hit.rule in ("SS-EXE-010", "SS-EXE-011", "SS-PER-001", "SS-SUP-002"):
         return SEVERITIES[level - 1], hit.confidence, "It runs while building a container image, not directly on your machine."
     if unit.place == "fence" and unit.lang in ("python", "javascript") and kind == "markdown" and level >= 2 \
@@ -2707,7 +2790,7 @@ def _scan_file(skill: Skill, item: SkillFile, packages_seen: Set[str]) -> List[F
             add(hit, line, *_adjust(hit, unit, item.kind))
         if unit.place == "dynamic":
             reaches_out = any(e.capability in ("network", "secrets", "remote-content", "persistence") for e in analysis.events)
-            severity = "high" if reaches_out and not unit.warned else "low"
+            severity = "high" if reaches_out and unit.warned != "attack" else "low"
             add(Hit("SS-EXE-014", severity, 1), unit.first_line, severity, "medium", "")
     broad, hidden_lines = scan_everywhere(item, skill.description)
     doc = file_doc(item)
@@ -2724,7 +2807,7 @@ def _scan_file(skill: Skill, item: SkillFile, packages_seen: Set[str]) -> List[F
             add(hit, hit.line, SEVERITIES[min(SEVERITIES.index(hit.severity), 2)], "low", "It is text that the script prints or a comment, not a command it runs.")
         elif (hit.rule, hit.line) not in judged:    # otherwise the precise analysis already decided
             in_markdown = item.kind in MARKDOWN_KINDS
-            explained = (in_markdown or item.kind == "text") and bool(_WARNING.search(describe_window(doc, hit.line, hit.line)))
+            explained = _presented_as(doc, hit.line, hit.line) if in_markdown or item.kind == "text" else ""
             unit = Unit("shell", "", 1, "inline" if in_markdown or explained else "file", explained, container=_is_container_file(item.path))
             add(hit, hit.line, *_adjust(hit, unit, item.kind))
     return cap_findings(list(best.values()))

@@ -1,4 +1,5 @@
 # The cases need files the root .gitignore hides on purpose (dot folders, .env.example, logs).
 !cases/**
 !heldout/**
+!heldout2/**
 .venv-*/

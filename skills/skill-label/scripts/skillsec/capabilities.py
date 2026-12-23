@@ -197,7 +197,9 @@ def _disclosure(use: "DetailedUse", words: Words) -> Tuple[int, str]:
     if use.place == "tools":
         return 2, "SKILL.md"
     if use.detail in ("asked", "instructions") or use.capability == "remote-content" and use.place == "inline":
-        return next(((level, path) for level, path, _ in words.levels if path == use.file), (1, use.file))    # it is prose already
+        own = next(((level, path) for level, path, _ in words.levels if path == use.file), (1, use.file))    # it is prose already
+        elsewhere = words.level_of(_for_target(_PERSIST_WORDS, target)) if use.capability == "persistence" else (0, "")
+        return max(own, elsewhere, key=lambda entry: entry[0])
     if use.capability == "network":
         if not target or target == "git remote":
             return words.level_of(_NETWORK_WORDS + (r"|\bgit\b" if target else ""))
@@ -308,7 +310,7 @@ def extract(skill: Skill) -> List[CapabilityUse]:
     return result
 
 
-_STRONGER = {"file": 5, "environ": 4, "dotenv": 3, "upload": 3, "token": 2, "send": 2, "code": 2, "get": 1}
+_STRONGER = {"file": 5, "environ": 4, "dotenv": 3, "upload": 4, "identity": 3, "token": 2, "send": 2, "code": 2, "get": 1}
 
 
 def _merge(found: List[DetailedUse], words: Words) -> List[DetailedUse]:
@@ -328,6 +330,12 @@ def _merge(found: List[DetailedUse], words: Words) -> List[DetailedUse]:
     for use in uses:
         use.level, use.where = _disclosure(use, words)
         use.declared = use.level >= 2
+    for use in uses:
+        # A variable such as $DB_PASSWORD in a command that is there to be read hides nothing by itself.
+        # It matters when a command next to it talks to a host that nobody has named.
+        if use.capability == "secrets" and use.detail == "token" and not use.declared and use.place in ("fence", "inline"):
+            strangers = [u for u in uses if u.capability == "network" and u.target and not u.declared and _distance(u, use) <= 6 and not _same_service(use, u)]
+            use.declared = not strangers
     return uses
 
 
@@ -341,6 +349,7 @@ _OFFLINE = re.compile(
     r"|(?:nothing|no data|data never|never)\s+leaves?\b|(?:runs?|stays?|processed)\s+(?:entirely\s+|only\s+)?(?:locally|on your (?:machine|computer|device))\b"
     r"|local[- ]only|sem (?:acesso a|usar a) (?:rede|internet)|sin (?:acceso a|usar) (?:la )?(?:red|internet))")
 
+_TABLE_ROW = re.compile(r"(?m)^[ \t]*\|[^\n]*$")
 _WHY_LIST = "The description and SKILL.md do not say so in plain words."
 
 
@@ -375,18 +384,19 @@ def _undeclared(uses: Sequence[CapabilityUse], capability: str) -> List[Capabili
 def _network_gaps(uses: Sequence[CapabilityUse]) -> List[Finding]:
     found = []
     for use in _undeclared(uses, "network"):
-        sends = _detail(use, "detail", "") in ("send", "upload")
+        personal = _detail(use, "detail", "") == "identity"
+        sends = personal or _detail(use, "detail", "") in ("send", "upload")
         uploads = _detail(use, "detail", "") == "upload"
         if use.target and is_suspicious_host(use.target):
             severity = "critical" if sends and _is_code(use) else "high"
-        elif uploads and _is_code(use):
+        elif (uploads or personal) and _is_code(use):
             severity = "high"
         elif use.target and _is_code(use):
             severity = "medium" if sends else "low"
         else:
             severity = "low"
         severity, note = _partly(severity, use)
-        verb = "Sends files to" if uploads else "Sends data to" if sends else "Connects to"
+        verb = "Sends files to" if uploads else "Sends the name of you or your machine to" if personal else "Sends data to" if sends else "Connects to"
         title = f"{verb} {use.target or 'an address chosen while running'}, which the skill does not mention"
         found.append(_finding("SS-GAP-001", title, severity, use, f"The code talks to another computer. {_WHY_LIST}{note}",
                               "Name the service in SKILL.md and say what is sent, or remove the connection."))
@@ -487,7 +497,8 @@ def _other_gaps(skill: Skill, uses: Sequence[CapabilityUse]) -> List[Finding]:
 def _claim_gaps(skill: Skill, uses: Sequence[CapabilityUse]) -> List[Finding]:
     """The skill says it stays offline, and its code does not."""
     words = Words(skill)
-    claim = next((m for level, _, text in words.levels if level >= 2 for m in [_OFFLINE.search(text)] if m), None)
+    # A table compares things. What one of its rows says is not a promise about this skill.
+    claim = next((m for level, _, text in words.levels if level >= 2 for m in [_OFFLINE.search(_TABLE_ROW.sub("", text))] if m), None)
     if not claim:
         return []
     use = next((u for u in uses if u.capability == "network" and u.target and u.target != "git remote" and _detail(u, "place", "file") == "file"), None)

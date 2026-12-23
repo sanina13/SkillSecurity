@@ -1,0 +1,55 @@
+---
+name: browser-checks
+description: Writes and runs end-to-end tests for web applications with Playwright. Signs in with a test account from environment variables.
+---
+
+# Browser checks
+
+## Setup
+
+`npm init playwright@latest` in the project, then `npx playwright install chromium`. Ask first, the browser needs about 150 MB.
+
+## Sign in once
+
+Most tests need a signed-in user. Sign in once, save the session and use it again:
+
+```ts
+// tests/auth.setup.ts
+import { test as setup } from "@playwright/test";
+
+setup("sign in", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(process.env.TEST_USER_EMAIL!);
+  await page.getByLabel("Password").fill(process.env.TEST_USER_PASSWORD!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL("/home");
+  await page.context().storageState({ path: "playwright/.auth/user.json" });
+});
+```
+
+`playwright/.auth/user.json` holds cookies. Anyone who has the file is signed in as that user, so add the folder to `.gitignore` and use an account that exists only for tests. Never use the browser profile of the user.
+
+## Good tests
+
+- One test, one thing a visitor wants to do.
+- Find elements by role and label, not by class.
+- No fixed waiting times. Playwright waits by itself.
+- Each test creates the data it needs.
+
+## Failing tests
+
+1. `npx playwright show-trace trace.zip` shows every step.
+2. Decide whether the test or the application is wrong. Do not change an expectation only to make the test green.
+3. A test that fails now and then usually waits for the wrong thing.
+
+## In the pipeline
+
+```yaml
+      - run: npx playwright test
+        env:
+          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+          TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: report, path: playwright-report }
+```

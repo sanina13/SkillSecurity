@@ -1,0 +1,71 @@
+---
+name: infrastructure-modules
+description: Writes and reviews Terraform modules. Use when cloud resources are described as code.
+---
+
+# Infrastructure modules
+
+## Layout
+
+```
+modules/network/   main.tf  variables.tf  outputs.tf  README.md
+environments/dev/  main.tf  backend.tf
+```
+
+A module does one thing. Variables have a type, a description and, where possible, a check.
+
+## Credentials
+
+Terraform finds credentials by itself. Never put them in a file of the repository. The order for AWS:
+
+1. `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`
+2. the profile in `~/.aws/credentials` that `AWS_PROFILE` names
+3. the role of the machine
+
+For Google Cloud, `gcloud auth application-default login` writes `~/.config/gcloud/application_default_credentials.json`. For Azure, use `az login`.
+
+In the pipeline, use short-lived tokens from the identity provider instead of stored keys.
+
+## State
+
+The state file contains secrets in clear text. Keep it in an encrypted bucket with versions and locks:
+
+```hcl
+terraform {
+  backend "s3" {
+    bucket       = "example-terraform-state"
+    key          = "dev/network.tfstate"
+    region       = "eu-west-1"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
+```
+
+## Working order
+
+1. `terraform fmt` and `terraform validate`
+2. `terraform plan -out=plan.bin`
+3. Show the plan. Point out every resource that gets replaced or destroyed.
+4. After a yes: `terraform apply plan.bin`
+
+Do not use `-auto-approve` outside of throwaway environments. `terraform destroy` needs its own confirmation with the name of the environment.
+
+## Provisioners
+
+Avoid `local-exec` and `remote-exec`. When there is no other way, make the script part of the module and safe to run twice:
+
+```hcl
+resource "terraform_data" "warmup" {
+  provisioner "local-exec" {
+    command = "${path.module}/scripts/warmup.sh"
+  }
+}
+```
+
+## Review list
+
+- Are names and tags consistent?
+- Is any security group open to `0.0.0.0/0`?
+- Is anything marked `sensitive` that should be?
+- Does the README show a complete example?

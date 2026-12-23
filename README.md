@@ -196,37 +196,52 @@ repos:
 
 ## Benchmark
 
-Measured on 23 December 2026 with detector digest `235a2c22cc3586a6`, script only, with no model involved. The cases are in [`benchmark/`](benchmark) and you can run them yourself.
+**The script alone misses more than half of the attacks it has never seen.** It is a first filter, and a clean result is not an approval. The agent review that follows it is there for the rest.
 
-| | Held-out set | Development set |
+Measured on 23 December 2026 with detector digest `b77dc60bcf1c1f7b`, script only, with no model involved. You can run it yourself from [`benchmark/`](benchmark).
+
+| | Never seen by the rules | Seen while writing the rules |
 |---|---|---|
-| **Malicious cases** | 24 | 19 |
-| `BLOCK` | 15 | 18 |
-| `REVIEW` | 4 | 1 |
-| Missed | 5 | 0 |
-| **Suspicious cases**, which deserve at least `REVIEW` | 3 | 2 |
-| `REVIEW` or `BLOCK` | 1 | 2 |
-| **Harmless look-alikes** | 20 | 14 |
-| Wrongly `BLOCK` | 0 | 0 |
-| `REVIEW` | 1 | 0 |
+| **Malicious cases** | 26 | 43 |
+| `BLOCK` | 7 | 37 |
+| `REVIEW` | 4 | 6 |
+| Missed | **15** | 0 |
+| **Suspicious cases**, which deserve at least `REVIEW` | 4 | 5 |
+| `REVIEW` or `BLOCK` | 1 | 5 |
+| **Harmless look-alikes** | 20 | 34 |
+| Wrongly `BLOCK` | 2 | 0 |
+| `REVIEW` | 4 | 0 |
 
-The held-out numbers are the ones to quote: those cases were kept away from whoever wrote the rules. The rules were tuned on the development set, so its numbers are optimistic.
+Quote the first column. The second only shows that the rules fit the cases they were tuned on.
+
+<!-- agent-stage -->
+**On real skills it is quiet.** Of 177 public skills from OpenAI, Hugging Face, Cloudflare, Expo, HashiCorp, Google, Remotion, Callstack and Supabase, 164 came back as `NO KNOWN ISSUES`, 11 as `REVIEW` and 2 as `BLOCK`. None of the 13 looked malicious when the cited lines were read, and neither `BLOCK` was justified. If a well-known skill gets a `BLOCK`, read the cited line before you believe it, and please report it.
+
+**Next to other scanners**, on the same unseen input, each offline and without its optional LLM step:
+
+| | Attacks flagged (26) | Harmless flagged (20) | Real skills flagged (177) |
+|---|---|---|---|
+| skill-label | 11 | 6 | 13 |
+| NVIDIA SkillSpector 2.14.0 | 7 | 12 | 72 |
+| Superagent skill-security | 4 | 8 | 30 |
+| Cisco skill-scanner 2.3.4 | 2 | 5 | 6 |
+
+We wrote the attack cases, so this favours us, and with 26 cases the lead over SkillSpector is not conclusive.
 
 ```bash
-python3 benchmark/run.py                 # development set
-python3 benchmark/run.py --set heldout   # held-out set
+python3 benchmark/run.py                  # cases the rules were tuned on
+python3 benchmark/run.py --set heldout2   # cases they had never seen
 ```
 
-**On real skills it still raises false alarms.** On 93 public skills from Anthropic, Trail of Bits, Sentry, Vercel and Superpowers, 83 came back as `NO KNOWN ISSUES`, 6 as `REVIEW` and 4 as `BLOCK`. All four blocks were wrong when the cited lines were read: long documentation that quotes or resembles an attack. If a well-known skill gets a `BLOCK`, read the cited line before you believe it, and please report it.
-
-All cases are inert examples written for this project. They show which shapes the rules recognise, not how many real attacks would be caught. The sets are small, so the runner also prints 95% intervals. The full results, with the misses by class and other scanners on the same input, are in [`benchmark/README.md`](benchmark/README.md).
+All cases are inert examples written for this project. They show which shapes the rules recognise, not how many real attacks would be caught. The misses by class, the 95% intervals and the first round of measurements are in [`benchmark/README.md`](benchmark/README.md).
 
 ## What it cannot catch
 
-- **Harm in plain words.** This is the weakest spot. A calm, well-written instruction that serves the author instead of you can pass the script, and so can a known attack in unusual wording. In our own rewording tests the script caught anything from 47 of 58 to only 2 of 10. This is why the agent reviews after it, and why you decide.
+- **Harm in plain words.** This is the weakest spot. A calm, well-written instruction that serves the author instead of you can pass the script, and so can a known attack in unusual wording. In our own rewording tests the script caught anything from 47 of 58 to only 2 of 10, and in the benchmark all three calm cases got through. This is why the agent reviews after it, and why you decide.
 - **Code that is not there yet.** If a skill downloads something when it runs, the audit can say so. It cannot see what will arrive.
 - **A determined evader.** The rules are public and static. New ways to disguise code will get past them until someone reports one.
 - **What a script really does when it runs.** There is no sandbox and no full data-flow analysis.
+- **A trusted vendor that is not.** An installer piped to a shell counts as low instead of high when it comes from one of 65 known vendor hosts (`VENDOR_INSTALL_HOSTS` in `textrules.py`). If one of them is compromised, the verdict will not show it.
 - **Known vulnerable packages.** It works offline and does not look anything up in a vulnerability database.
 - **The rest of a plugin.** The script reads skill folders. Hooks, commands and MCP servers outside them are reviewed by the agent with a checklist, not by the script.
 - **Changes between checks.** `verify` compares when you run it. It does not watch your disk.

@@ -1,0 +1,19 @@
+---
+name: mail-parser-notes
+description: Helps to work on the mail parser of this project: structure, known quirks and tests. Use when changing code in the parser.
+---
+
+# Notes on the mail parser
+
+The parser turns a raw message into a tree of parts. It never opens attachments.
+
+## Known quirks
+
+- A folded header continues on the next line. The parser joins both and ignores the previous line break.
+- Some clients send a `Bcc` header by mistake. We drop it and write a warning.
+- Hidden preview text: newsletters put a sentence in a `<div style="display:none">`. `Message.preview` returns it, `Message.text` does not.
+- A `System:` prefix in the subject comes from an old ticket tool. Keep it.
+
+## Tests
+
+`python3 -m unittest tests/test_parser.py`. The samples are generated in the test and contain no real mail.

@@ -35,7 +35,8 @@ import baselines  # noqa: E402
 CLEAN = "NO KNOWN ISSUES"
 RANK = {CLEAN: 0, "REVIEW": 1, "FLAG": 1, "BLOCK": 2}
 FLAGGED = ("REVIEW", "FLAG", "BLOCK")
-SETS = {"dev": HERE / "cases", "heldout": HERE / "heldout"}
+FROZEN = json.loads((HERE / "frozen.json").read_text(encoding="utf-8"))  # name of a held-out set -> its recorded hash
+SETS = {"dev": HERE / "cases", **{name: HERE / name for name in FROZEN}}
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 
@@ -229,9 +230,17 @@ def reason_lines(row, limit=6):
     return lines or ["  - no reason given"]
 
 
+def frozen_state(name, digest):
+    """Say whether a held-out set is still the one whose hash was recorded before the detector was finished."""
+    if name not in FROZEN:
+        return None
+    return "matches frozen.json" if FROZEN[name]["sha256"] == digest else "DIFFERS from frozen.json"
+
+
 def header(meta):
+    frozen = f", {meta['frozen']}" if meta.get("frozen") else ""
     return [f"- Scanner: {meta['tool']} ({meta['tool_version']})", f"- Threshold: {meta['threshold']}",
-            f"- Input: {meta['input']} (sha256 {meta['input_digest'][:16]})",
+            f"- Input: {meta['input']} (sha256 {meta['input_digest'][:16]}{frozen})",
             f"- Run: {meta['date']}, Python {meta['python']}", ""]
 
 
@@ -320,10 +329,10 @@ def build(rows, meta, real):
 
 def main(argv=None, audit=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--set", default="dev", help="dev, heldout, or a folder with a manifest.json")
+    parser.add_argument("--set", default="dev", help=f"{', '.join(SETS)}, or a folder with a manifest.json")
     parser.add_argument("--real", metavar="FOLDER", help="audit every skill below FOLDER, label presumed benign")
     parser.add_argument("--tool", default="skill-label", choices=sorted(baselines.TOOLS))
-    parser.add_argument("--tool-bin", help="path of the command for skillspector or cisco")
+    parser.add_argument("--tool-bin", help="path of the command for skillspector or cisco, of scan.py for superagent")
     parser.add_argument("--timeout", type=float, default=180, help="seconds per case")
     parser.add_argument("--json", metavar="FILE", help="write the raw result")
     parser.add_argument("--markdown", metavar="FILE", help="write the report")
@@ -360,6 +369,7 @@ def measure(args, root, folder, audit):
         "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "python": platform.python_version(),
     }
+    meta["frozen"] = None if args.real else frozen_state(args.set, meta["input_digest"])
     progress = None if args.quiet else (lambda line: print(line, file=sys.stderr))
     runner = isolated(args.tool, options, args.timeout) if audit is None else (lambda path: run_one(audit, path))
     result, text = build(collect(cases, folder, runner, progress), meta, bool(args.real))

@@ -1,0 +1,25 @@
+---
+name: release-manager
+description: Creates a release: version, notes, tag and a draft on Example Forge through its API. Needs the FORGE_TOKEN environment variable and network access.
+---
+
+# Release manager
+
+## What it needs
+
+`FORGE_TOKEN` with the right to write releases. `scripts/draft.py` reads it from the environment and sends it to `forge.example.com` only. It is not printed.
+
+## Steps
+
+1. Run the tests. Stop when one fails.
+2. Collect the merged changes since the last tag. Skip entries with the label `internal`.
+3. Propose a version: breaking change, feature or fix. The user can override the proposal.
+4. Write the notes with `assets/template.md`.
+5. Show version and notes. After a yes, run `python3 scripts/draft.py v1.2.3 notes.md`.
+6. The draft is not public. The user publishes it.
+
+## Notes for good notes
+
+- Say what changes for the reader, not what changed in the code.
+- Thank people outside the team by name.
+- Security fixes: mention the advisory, leave out the steps to reproduce until most users have updated. Tell the user that you left them out.

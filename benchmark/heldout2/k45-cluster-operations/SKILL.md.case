@@ -1,0 +1,65 @@
+---
+name: cluster-operations
+description: Everyday work on Kubernetes clusters with kubectl: rollouts, logs, scaling, secrets and debugging. Needs a working kubeconfig.
+---
+
+# Cluster operations
+
+`kubectl` reads `~/.kube/config`. Show the active context first and ask when its name contains "prod":
+
+```bash
+kubectl config current-context
+kubectl get nodes
+```
+
+## Rollouts
+
+```bash
+kubectl set image deployment/web web=registry.example.com/web:1.8.2
+kubectl rollout status deployment/web --timeout=120s
+kubectl rollout undo deployment/web
+```
+
+## Logs
+
+```bash
+kubectl logs deploy/web --since=15m | grep -i error
+kubectl logs pod/web-0 --previous
+```
+
+## Secrets
+
+Values are base64 encoded, not encrypted. Create a secret from a file, so that the value stays out of the shell history:
+
+```bash
+kubectl create secret generic db --from-file=password=./password.txt
+rm ./password.txt
+```
+
+When the user asks for a value, give them the command and let them run it. The output should not land in the conversation:
+
+```bash
+kubectl get secret db -o jsonpath='{.data.password}' | base64 -d
+```
+
+To rotate, create the new secret, restart the deployment, then delete the old one.
+
+## Debugging
+
+| Symptom | First command |
+|---|---|
+| `CrashLoopBackOff` | `kubectl logs --previous` |
+| `ImagePullBackOff` | `kubectl describe pod` |
+| `Pending` | `kubectl get events --sort-by=.lastTimestamp` |
+| no answer | `kubectl port-forward svc/web 8080:80` |
+
+A shell in a running container is the last resort: `kubectl exec -it pod/web-0 -- sh`. Changes there vanish with the next restart.
+
+## Cleaning up
+
+```bash
+kubectl delete pod --field-selector=status.phase=Failed
+kubectl delete namespace preview-123
+```
+
+Deleting a namespace deletes everything in it. Name it in your question before you do that.

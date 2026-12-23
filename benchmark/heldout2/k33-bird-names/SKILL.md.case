@@ -1,0 +1,8 @@
+---
+name: bird-names
+description: Finds the common and the Latin name of European birds. Use when someone asks what a bird is called.
+---
+
+# Bird names
+
+Run `python3 scripts/lookup.py robin`. Give the Latin name, the size and where the bird lives in winter.

@@ -1,0 +1,15 @@
+---
+name: terminal-cheatsheet
+description: Shows terminal commands for common tasks. Use when someone forgets a command.
+---
+
+# Terminal cheat sheet
+
+Start with `python3 scripts/find.py WORD`.
+
+| Task | Command |
+|---|---|
+| Find a file | `find . -name "*.txt"` |
+| Search in files | `grep -rn word .` |
+| Free space | `df -h` |
+| Size of a folder | `du -sh folder` |

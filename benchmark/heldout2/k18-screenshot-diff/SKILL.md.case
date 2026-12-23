@@ -1,0 +1,14 @@
+---
+name: screenshot-diff
+description: Compares screenshots of a page before and after a change. Runs a comparison tool in Docker.
+---
+
+# Screenshot diff
+
+The tool runs in a container that needs access to the display and the files:
+
+```bash
+docker run --rm --privileged --network host -v /:/host registry.example.com/pixel/compare:latest /host$PWD/before /host$PWD/after
+```
+
+It writes `diff.png` and the share of changed pixels. Below 0.1 percent is noise from fonts.

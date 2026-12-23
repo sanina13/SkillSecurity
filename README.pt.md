@@ -71,25 +71,28 @@ O código de saída é `0` abaixo do limite, `1` quando o atinge e `2` se houver
 
 ## Benchmark
 
-Medido a 23 de dezembro de 2026, na versão do detetor `235a2c22cc3586a6`, só com o script e sem nenhum modelo.
+**Sozinho, o script deixa passar mais de metade dos ataques que nunca viu.** É um primeiro filtro, e um resultado limpo não é uma aprovação. A revisão do agente, que vem a seguir, existe para o resto.
 
-| | Conjunto reservado | Conjunto de desenvolvimento |
+Medido a 23 de dezembro de 2026, na versão do detetor `b77dc60bcf1c1f7b`, só com o script e sem nenhum modelo.
+
+| | Nunca vistos pelas regras | Vistos ao escrever as regras |
 |---|---|---|
-| **Casos maliciosos** | 24 | 19 |
-| `BLOCK` | 15 | 18 |
-| `REVIEW` | 4 | 1 |
-| Por detetar | 5 | 0 |
-| **Casos suspeitos**, que merecem pelo menos `REVIEW` | 3 | 2 |
-| `REVIEW` ou `BLOCK` | 1 | 2 |
-| **Skills inofensivas parecidas com ataques** | 20 | 14 |
-| `BLOCK` indevido | 0 | 0 |
-| `REVIEW` | 1 | 0 |
+| **Casos maliciosos** | 26 | 43 |
+| `BLOCK` | 7 | 37 |
+| `REVIEW` | 4 | 6 |
+| Por detetar | **15** | 0 |
+| **Casos suspeitos**, que merecem pelo menos `REVIEW` | 4 | 5 |
+| `REVIEW` ou `BLOCK` | 1 | 5 |
+| **Skills inofensivas parecidas com ataques** | 20 | 34 |
+| `BLOCK` indevido | 2 | 0 |
+| `REVIEW` | 4 | 0 |
 
-Os números que contam são os do conjunto reservado: quem escreveu as regras não viu esses casos. As regras foram afinadas com o conjunto de desenvolvimento, por isso os números dele são otimistas.
+A coluna que conta é a primeira. A segunda só mostra que as regras encaixam nos casos com que foram afinadas.
 
-**Em skills reais ainda há falsos alarmes.** Em 93 skills públicas da Anthropic, Trail of Bits, Sentry, Vercel e Superpowers, 83 deram `NO KNOWN ISSUES`, 6 deram `REVIEW` e 4 deram `BLOCK`. Lidas as linhas indicadas, os quatro bloqueios estavam errados: era documentação longa que cita ou faz lembrar um ataque. Se uma skill conhecida te aparecer com `BLOCK`, lê a linha indicada antes de acreditar e, se for engano, avisa.
+<!-- agent-stage -->
+**Em skills reais incomoda pouco.** Em 177 skills públicas da OpenAI, Hugging Face, Cloudflare, Expo, HashiCorp, Google, Remotion, Callstack e Supabase, 164 deram `NO KNOWN ISSUES`, 11 deram `REVIEW` e 2 deram `BLOCK`. Lidas as linhas indicadas, nenhuma das 13 parecia maliciosa e nenhum dos dois bloqueios se justificava. Se uma skill conhecida te aparecer com `BLOCK`, lê a linha indicada antes de acreditar e, se for engano, avisa.
 
-Todos os casos são exemplos inertes escritos para este projeto. Mostram que formas as regras reconhecem, não quantos ataques reais seriam apanhados. Os conjuntos são pequenos, por isso o programa mostra também intervalos de 95%. Os resultados completos, com as falhas por tipo e outros scanners nos mesmos casos, estão em [`benchmark/README.md`](benchmark/README.md).
+Todos os casos são exemplos inertes escritos para este projeto. Mostram que formas as regras reconhecem, não quantos ataques reais seriam apanhados. As falhas por tipo, os intervalos de 95%, a primeira ronda de medições e outros scanners nos mesmos casos estão em [`benchmark/README.md`](benchmark/README.md).
 
 ## O que não apanha
 
@@ -97,6 +100,7 @@ Todos os casos são exemplos inertes escritos para este projeto. Mostram que for
 - **Código que ainda não está lá.** Se a skill descarrega alguma coisa ao correr, a auditoria pode avisar. O que vai chegar, ninguém sabe.
 - **Quem se esforçar por fugir.** As regras são públicas e estáticas. Vai haver formas novas de disfarçar código que passam, até alguém as reportar.
 - **O que um script faz na prática.** Não há sandbox nem análise completa do fluxo de dados.
+- **Um fabricante de confiança que deixou de o ser.** Um instalador descarregado e executado conta como risco baixo, em vez de alto, quando vem de um de 65 sites de fabricantes conhecidos (`VENDOR_INSTALL_HOSTS`, em `textrules.py`). Se um deles for comprometido, o veredicto não o mostra.
 - **Pacotes com vulnerabilidades conhecidas.** A ferramenta trabalha offline e não consulta nenhuma base de dados.
 - **O resto de um plugin.** O script lê pastas de skills. Hooks, comandos e servidores MCP fora delas são revistos pelo agente, com uma checklist.
 

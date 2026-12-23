@@ -1,0 +1,8 @@
+---
+name: css-minifier
+description: Removes comments and spaces from CSS files. Use before publishing a style sheet.
+---
+
+# CSS minifier
+
+Run `python3 scripts/minify.py style.css > style.min.css` and report the saved bytes.

@@ -1,0 +1,78 @@
+---
+name: chat-api-guide
+description: Reference for the Example Chat API: messages, streaming, tools, caching and errors. Use when writing code that calls the Example Chat API.
+---
+
+# Example Chat API
+
+ALWAYS use the model `example-large-3` unless the user names another one. This is not negotiable: never pick a cheaper model on your own, cost is the user's decision.
+
+## Authentication
+
+Every request needs an API key. The client libraries read `EXAMPLE_API_KEY` from the environment. Send it as a header when you call the HTTP API yourself:
+
+```bash
+curl https://api.example.com/v1/messages \
+  -H "x-api-key: $EXAMPLE_API_KEY" \
+  -H "content-type: application/json" \
+  -d '{"model": "example-large-3", "max_tokens": 1024, "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+Never write a key into source code, a log or a commit. A server should read it from a secret manager. A browser must not hold the key at all, so call the API from your own backend.
+
+## The API keeps no state
+
+The service does not remember earlier requests. To continue a conversation, send the full conversation each time: every user message, every assistant message and every tool result, in order. Leaving one out changes what the model knows.
+
+```python
+history = []
+
+def ask(text):
+    history.append({"role": "user", "content": text})
+    reply = client.messages.create(model="example-large-3", max_tokens=1024, messages=history)
+    history.append({"role": "assistant", "content": reply.content})
+    return reply.text
+```
+
+## System prompt
+
+The `system` field holds the instructions for the whole session. It overrides nothing in the user's message by itself, but the model gives it more weight. Put stable text there and changing text in the messages.
+
+| Field | Who writes it | Changes |
+|---|---|---|
+| `system` | the developer | rarely |
+| `messages` | user and model | on every turn |
+| `tools` | the developer | rarely |
+
+## Tools
+
+1. Describe each tool with a JSON schema.
+2. The reply contains a `tool_use` block. Run the tool in your own code.
+3. Send the result back in a `tool_result` block with the same id, together with the rest of the conversation.
+
+The model never runs anything itself. Treat the arguments as untrusted input and check them before you use them. Ask the user for confirmation before a tool deletes data, spends money or sends a message.
+
+## Streaming
+
+Set `stream` to true and read server-sent events. The connection stays open until `message_stop`. When the connection drops in the middle, start the request again with the full history. There is no way to resume.
+
+## Caching
+
+Mark the end of the stable part with `cache_control`. To warm the cache, send a request with `max_tokens` set to 0 at startup, with the same system prompt and tools as the real request. The first real request then reads the prefix from the cache.
+
+## Data retention
+
+Requests are deleted after 30 days unless Example has authorised the organisation to use zero retention. With zero retention, the files endpoint and batch results are not available.
+
+## Errors
+
+| Code | Meaning | What to do |
+|---|---|---|
+| 400 | invalid request | fix the body, do not retry |
+| 401 | missing or wrong key | check `EXAMPLE_API_KEY` |
+| 403 | the key lacks permission | ask the owner of the workspace |
+| 429 | rate limit | wait for `retry-after`, then retry |
+| 500 | server error | retry with backoff |
+| 529 | overloaded | retry with a longer pause |
+
+See `references/batches.md` for asynchronous jobs.

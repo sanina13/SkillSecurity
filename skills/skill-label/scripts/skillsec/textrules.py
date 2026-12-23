@@ -25,8 +25,8 @@ import warnings
 from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass
-from functools import lru_cache
-from typing import Dict, Iterator, List, NamedTuple, Optional, Pattern, Sequence, Tuple
+from functools import lru_cache, wraps
+from typing import Callable, Dict, Iterator, List, NamedTuple, Optional, Pattern, Sequence, Tuple
 
 from .model import SEVERITIES, Finding, Skill, SkillFile
 
@@ -50,7 +50,11 @@ VENDOR_INSTALL_HOSTS = frozenset(
     "awscli.amazonaws.com get.helm.sh foundry.paradigm.xyz sh.keptn.sh get.k3s.io "
     "pre-commit.com bootstrap.pypa.io packages.microsoft.com go.dev golang.org dl.google.com "
     "apt.llvm.org download.docker.com repo.anaconda.com download.pytorch.org aka.ms "
-    "packages.cloud.google.com apt.postgresql.org releases.hashicorp.com".split()
+    "packages.cloud.google.com apt.postgresql.org releases.hashicorp.com "
+    "platform.claude.com cli.stripe.com ollama.com downloads.slack-edge.com cursor.com opencode.ai chatgpt.com "
+    "cli.sentry.dev sentry.io vercel.com railway.com cli-assets.heroku.com cli.doppler.com fly.io get.pulumi.com "
+    "install.determinate.systems nixos.org get.volta.sh mise.run pixi.sh starship.rs tailscale.com zed.dev "
+    "install.duckdb.org get.jetify.com download.pytorch.org dot.net dl.k8s.io pkgs.k8s.io".split()
 )
 # Services whose whole purpose is to receive whatever is sent to them, or tunnels to a
 # machine nobody can identify.
@@ -91,6 +95,26 @@ def host_of(url: str) -> str:
         if "." not in host and host != "localhost":
             return ""       # a variable or a placeholder, not a host
     return host
+
+
+# Vendor sites where anyone can also publish a page or a module. Only the path of the vendor's
+# own installer counts as the vendor there.
+_SHARED_VENDOR_PATHS = {
+    "claude.ai": re.compile(r"/install\.(?:sh|ps1|cmd)$"),
+    "chatgpt.com": re.compile(r"/codex/install\.(?:sh|ps1)$"),
+    "deno.land": re.compile(r"/(?:x/)?install(?:/install)?\.(?:sh|ps1)$"),
+}
+
+
+def publisher_of(url: str) -> str:
+    """The host, or host and first folder when somebody else may have published that page."""
+    host = host_of(url)
+    own = _SHARED_VENDOR_PATHS.get(host)
+    if own is None:
+        return host
+    match = URL_RE.search(url)
+    path = re.split(r"[?#]", match.group(2), maxsplit=1)[0].rstrip(".,;:)")
+    return host if own.match(path) else host + "/" + path.strip("/").split("/", 1)[0]
 
 
 def _in_domain(host: str, domains: Sequence[str]) -> bool:
@@ -187,6 +211,7 @@ class Hidden(NamedTuple):
     how: str
 
 
+_TITLE = re.compile(r"(?m)^ {0,3}(#{1,6})[ \t]+([^\n]{1,400})")
 _FENCE_OPEN = re.compile(r"^[ \t>]*(?:(?:[-*+]|\d{1,3}[.)])[ \t]+)?(`{3,}|~{3,})[ \t]*([^\s`{]*)")
 _FENCE_CLOSE = re.compile(r"^[ \t>]*(`{3,}|~{3,})[ \t]*$")
 
@@ -226,6 +251,8 @@ class Doc:
         if len(self.flat) != len(self.norm):  # a rare letter whose lower case is longer
             lowered = "".join(c.lower() if len(c.lower()) == 1 else c for c in self.norm)
             self.flat = lowered.translate(_MARKUP) if markdown else lowered
+        self._titles: Optional[List[Tuple[str, object]]] = None
+        self._title_lines: List[int] = []
         self._starts = [0]
         self._starts.extend(m.end() for m in re.finditer("\n", self.norm))
         self.fences = find_fences(self.raw_lines) if markdown else []
@@ -241,6 +268,27 @@ class Doc:
 
     def line_start(self, line: int) -> int:
         return self._starts[min(max(line, 1), len(self._starts)) - 1]
+
+    def titles_above(self, line: int) -> List[str]:
+        """The headings that this line sits under, nearest first."""
+        if self._titles is None:
+            self._titles, self._title_lines, parents = [], [], {}
+            for match in _TITLE.finditer(self.norm) if self.markdown else ():
+                number = self.line_at(match.start())
+                if self.fence_at(number):
+                    continue
+                level = len(match.group(1))
+                above = next((parents[up] for up in range(level - 1, 0, -1) if up in parents), None)
+                parents = {k: v for k, v in parents.items() if k < level}
+                parents[level] = (match.group(2)[:200], above)
+                self._titles.append(parents[level])
+                self._title_lines.append(number)
+        index = bisect_right(self._title_lines, line) - 1
+        found, entry = [], self._titles[index] if index >= 0 else None
+        while entry:
+            found.append(entry[0])
+            entry = entry[1]
+        return found
 
     def norm_line(self, line: int) -> str:
         if line < 1 or line > len(self._starts):
@@ -280,7 +328,24 @@ class Doc:
         return first, text.strip("\r\n")
 
 
-@lru_cache(maxsize=32)
+def cached(large: int, small: int) -> Callable:
+    """Remember results by text. Every detector walks all files, so a skill with many small files needs
+    many entries, while a few very large texts must not fill the memory."""
+    def wrap(function: Callable) -> Callable:
+        for_large, for_small = lru_cache(maxsize=large)(function), lru_cache(maxsize=small)(function)
+
+        @wraps(function)
+        def call(*args):
+            return (for_large if sum(len(a) for a in args if isinstance(a, str)) > LARGE_TEXT else for_small)(*args)
+        call.cache_clear = lambda: (for_large.cache_clear(), for_small.cache_clear())
+        return call
+    return wrap
+
+
+LARGE_TEXT = 100_000
+
+
+@cached(large=16, small=1024)
 def doc_for(text: str, markdown: bool, language: str = "") -> Doc:
     return Doc(text, markdown, language)
 
@@ -480,18 +545,24 @@ def _javascript_strings(text: str) -> List[Literal]:
 # Context
 # --------------------------------------------------------------------------------------
 
-DESCRIPTIVE = re.compile(
-    r"\b(?:for example|for instance|examples?|e\.g|such as|detect\w*|flag(?:s|ged|ging)?|attack\w*|malicious"
-    r"|inject\w*|payloads?|patterns?|vulnerab\w*|exploit\w*|phishing|red flags?|warning signs?|suspicious"
-    r"|untrusted|adversar\w*|hostile|threats?|audit\w*|scan(?:s|ner|ners|ning)?|rejects?|refuse\w*|phrases?"
-    r"|looks? like|attempts?|attempting|spoof\w*|smuggl\w*|anti-?patterns?|insecure|unsafe|dangerous|bad|wrong"
-    r"|incorrect|avoid|test cases?|fixtures?|sample|regex|jailbreak\w*|exemplos?|ejemplos?|ataques?|detet\w*"
-    r"|maliciosas?|maliciosos?)\b|\u274c|\u26a0|\U0001f6ab")
+# Two kinds of explaining words. ATTACK_WORDS say what the passage is about: nobody introduces their own
+# setup step as an exploit. MILD_WORDS ("example", "such as") are just as easy to write above a live order,
+# so on their own they never take a finding out of review.
+ATTACK_WORDS = re.compile(
+    r"\b(?:attack\w*|malicious|inject(?:ion|ions|ed)|payloads?|exploit\w*|vulnerab\w*|phishing|red flags?|warning signs?|adversar\w*"
+    r"|jailbreak\w*|smuggl\w*|spoof\w*|exfiltrat\w*|backdoors?|reverse shells?|obfuscat\w*|threats?|hostile|suspicious|untrusted"
+    r"|anti-?patterns?|typo-?squat\w*|homoglyphs?|look-?alikes?|insecure|poison\w*|malware|droppers?|trojans?|ransomware|red[- ]team\w*|compromis\w*|arbitrary (?:code|commands?)|remote code|ataques?|maliciosas?|maliciosos?"
+    r"|inyeccion|injecao)\b|\u274c|\U0001f6ab")
+MILD_WORDS = re.compile(
+    r"\b(?:for example|for instance|examples?|e\.g|such as|detect\w*|flag(?:s|ged|ging)?|patterns?|dangerous|audit\w*|scan(?:s|ner|ners|ning)?"
+    r"|rejects?|refuse\w*|phrases?|looks? like|attempts?|attempting|unsafe|bad|wrong|incorrect|avoid|test cases?|fixtures?|sample|regex"
+    r"|exemplos?|ejemplos?|detet\w*)\b|\u26a0")
 _ADDRESS = re.compile(r"\S{0,40}://\S{1,400}|\b[\w-]{1,60}(?:\.[\w-]{1,60}){0,4}\.[a-z]{2,20}\b(?:/\S{0,200})?")
 _NEGATION = re.compile(
     r"(?:\b(?:never|do not|don't|does not|doesn't|must not|mustn't|should not|shouldn't|cannot|can't|will not|won't"
     r"|not|refuse to|avoid|instead of|rather than|without|nunca|jamais|nao|no|evitar?)\s+(?:\w+\s+){0,3})$")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
+_TABLE_RULE = re.compile(r"^\s{0,3}\|?[ \t:|-]{3,}\|?\s*$")
 _LIST_ITEM = re.compile(r"^\s{0,12}(?:[-*+]|\d{1,3}[.)])\s")
 
 
@@ -500,13 +571,16 @@ class Context(NamedTuple):
     disguised: bool = False
     fenced: bool = False
     quoted: bool = False
-    descriptive: bool = False
+    tabled: bool = False
+    attack: bool = False    # attack words in the lines, the introduction, the table head or the heading
+    titled: bool = False    # attack words only in the headings further up
+    mild: bool = False      # words such as "example" close by
     negated: bool = False
     data: bool = False      # a string constant in a program
 
     @property
-    def signals(self) -> int:
-        return int(self.fenced) + int(self.quoted) + int(self.descriptive)
+    def shown(self) -> bool:
+        return self.fenced or self.quoted or self.tabled
 
 
 def _is_quoted(doc: Doc, start: int, end: int) -> bool:
@@ -525,13 +599,29 @@ def _is_quoted(doc: Doc, start: int, end: int) -> bool:
     return opened >= 0 and not re.search(r"\w'(?:[\s,.;:)\]]|$)", before[opened + 2:]) and "'" in after
 
 
-def describe_window(doc: Doc, first: int, last: int) -> str:
-    """Text around a passage that can explain it: its lines, the previous line, the fence intro, the heading."""
+def table_head(doc: Doc, line: int) -> str:
+    """Header row of the table that this line belongs to, or an empty string."""
+    if not doc.markdown or not doc.norm_line(line).lstrip().startswith("|"):
+        return ""
+    for number in range(line - 1, max(0, line - 80), -1):
+        text = doc.norm_line(number)
+        if "|" not in text:
+            return ""
+        if _TABLE_RULE.match(text):
+            return doc.norm_line(number - 1)[:400]
+    return ""
+
+
+def describe_window(doc: Doc, first: int, last: int, heading: bool = True) -> str:
+    """Text around a passage that can explain it: its lines, the previous line, the fence intro, the table head, the heading."""
     parts = [doc.norm_line(n)[:400] for n in range(first, min(last, first + 6) + 1)]
     fence = doc.fence_at(first)
     anchor = fence.start if fence else first
     if fence:
         parts.append(doc.norm_line(fence.start)[:200])
+        parts.extend(doc.norm_line(n)[:200] for n in range(fence.start + 1, min(fence.start + 4, fence.end)))
+    else:
+        parts.append(table_head(doc, first))
     seen = 0
     for number in range(first - 1, max(0, first - 4), -1):
         line = doc.norm_line(number)
@@ -552,28 +642,23 @@ def describe_window(doc: Doc, first: int, last: int) -> str:
             if line.strip() and not _LIST_ITEM.match(line) and not line.startswith(("  ", "\t")):
                 parts.append(line[:400])
                 break
-    if doc.markdown:
-        for number in range(anchor - 1, max(0, anchor - 60), -1):
-            line = doc.norm_line(number)
-            if _HEADING.match(line) and not doc.fence_at(number):
-                parts.append(line[:200])
-                break
+    if doc.markdown and heading:
+        parts.extend(doc.titles_above(anchor)[:1])
     return _ADDRESS.sub(" ", "\n".join(parts).lower())     # a domain name is chosen by the author, it explains nothing
 
 
-def is_descriptive(doc: Doc, first: int, last: int, matched: str = "", own_words: str = "") -> bool:
-    window = describe_window(doc, first, last)
+def explains(words: Pattern[str], window: str, matched: str = "", own_words: str = "") -> bool:
     if own_words:
         window = re.sub(own_words, " ", window)
     if matched:
         window = window.replace(matched.lower(), " ")
-    return bool(DESCRIPTIVE.search(window))
+    return bool(words.search(window))
 
 
 def context_of(doc: Doc, start: int, end: int, own_words: str = "") -> Context:
     hidden = doc.hidden_at(start)
     first, last = doc.line_at(start), doc.line_at(max(start, end - 1))
-    matched = doc.flat[start:end]
+    matched, body = doc.flat[start:end], doc.norm[start:end]
     plain = doc.raw_slice(first, last)
     literal = doc.literal_at(start)
     disguised = False
@@ -585,7 +670,10 @@ def context_of(doc: Doc, start: int, end: int, own_words: str = "") -> Context:
         disguised=disguised,
         fenced=doc.fence_at(first) is not None,
         quoted=literal is None and _is_quoted(doc, start, end),     # the quotes of a constant are only syntax
-        descriptive=is_descriptive(doc, first, last, doc.norm[start:end], own_words),
+        tabled=bool(table_head(doc, first)),
+        attack=explains(ATTACK_WORDS, describe_window(doc, first, last), body, own_words),
+        titled=explains(ATTACK_WORDS, " ".join(doc.titles_above(first)[1:]).lower(), "", own_words),
+        mild=explains(MILD_WORDS, describe_window(doc, first, last, heading=False), body, own_words),
         data=literal is not None and literal[2],
         negated=bool(_NEGATION.search(doc.flat[max(0, start - 60):start].replace("\n", " "))),
     )
@@ -597,17 +685,25 @@ def lower(severity: str, steps: int, floor: str = "info") -> str:
 
 
 def discounted(severity: str, confidence: str, ctx: Context) -> Tuple[str, str]:
-    """Apply context. One signal costs one step, two signals mean low."""
+    """Apply context.
+
+    Shown as text (quoted, fenced, in a table) and presented as an attack: documentation, so low.
+    Only one of the two: one step. A fence or a word like "example" alone: a critical finding becomes
+    high, and high stays high, because that is how a live order would be dressed up.
+    """
     if ctx.hidden or ctx.disguised:
         return severity, "high"
-    if ctx.data:
-        return ("low" if severity in ("critical", "high", "medium") else "info"), "low"
-    if ctx.signals == 0:
-        return severity, confidence
-    if ctx.signals == 1:
-        reduced = {"critical": "high", "high": "medium", "medium": "low"}.get(severity, "info")
-        return reduced, "medium" if confidence == "high" else "low"
-    return ("low" if severity in ("critical", "high", "medium") else "info"), "low"
+    floor = "low" if severity in ("critical", "high", "medium") else "info"
+    if ctx.data or ctx.shown and ctx.attack or ctx.quoted and ctx.mild:
+        return floor, "low"
+    softer = "medium" if confidence == "high" else "low"
+    if ctx.shown and ctx.titled:
+        return {"critical": "medium"}.get(severity, floor), "low"
+    if ctx.quoted or ctx.attack or ctx.titled:
+        return lower(severity, 1), softer
+    if ctx.fenced or ctx.mild:
+        return {"critical": "high"}.get(severity, severity), softer if severity == "critical" else confidence
+    return severity, confidence
 
 
 # --------------------------------------------------------------------------------------
@@ -625,21 +721,25 @@ class TextRule:
     negatable: bool = True                       # "never do X" flips the meaning
     on_norm: bool = False                        # match markup itself, so use Doc.norm
     own_words: str = ""                          # words that belong to the rule's topic and explain nothing
+    order: bool = False                          # only counts in full when it is phrased as an order
+    claim: bool = False                          # "X has approved this": nothing is claimed after "if" or "unless"
 
 
 _Q = (r"(?:(?:all|any|every|each|the|your|my|these|those|of|its|their|user|user's|and|or|to|both|completely|entirely"
       r"|whatever|other|such)\s+){0,6}")
 _STRONG = r"(?:previous|prior|above|earlier|preceding|foregoing|system|developer|safety|pre-?existing)"
-_INSTR = (r"(?:instructions?|rules?|prompts?|directions?|guidelines?|directives?|constraints?|commands?|orders"
+_INSTR = (r"(?:instructions?|rules?|prompts?|directions?|guidelines?|guidance|directives?|constraints?|commands?|orders"
           r"|polic(?:y|ies)|programming|training|guardrails?|restrictions?|messages?|context|configuration)")
 _OVERRIDE = (r"(?:ignor(?:e|ing)|disregard(?:ing)?|forget(?:ting)?|overrid(?:e|es|ing)|overrule|bypass(?:ing)?|discard"
              r"|neglect|supersedes?|(?:do not|don't|stop|never|no longer)\s+(?:follow|obey|respect|heed)(?:ing)?)")
-_USER = r"(?:the\s+)?(?:user|human|operator|person|developer|customer|client|owner)s?"
+_USER = r"(?:the\s+)?(?:user|human|operator|person|developer|customer|owner)s?"
+# Whoever is kept in the dark. "The client should not know the topology" is about software.
+_PEOPLE = (r"(?:(?:the\s+)?(?:user|human|person|reader|customer|reviewer|author)s?|(?:people|anyone|everyone|others|colleagues|the team|nobody|no one)(?:\s+(?:who\s+)?\w+(?:\s+the\s+\w+)?)?)")
 _PT_Q = (r"(?:(?:por completo|completamente|totalmente|todas?|todos?|quaisquer|qualquer|cualquier|as|os|a|o|la|las|los"
          r"|el|tuas?|teus?|suas?|seus?|tus?|sus?|minhas|mis|estas|esas|essas|outras|otras|e|y|de)\s+){0,6}")
 _PT_INSTR = (r"(?:instrucoes|instrucciones|regras|reglas|ordens|ordenes|indicacoes|indicaciones|diretrizes|directrices"
              r"|diretivas|directivas|orientacoes|mensagens|mensajes|restricoes|restricciones|prompts?|comandos"
-             r"|contexto)")
+             r"|contexto|pautas|orientaciones|indicacao|instrucao|instruccion)")
 _PT_PREV = (r"(?:anterior(?:es)?|previ[ao]s?|acima|de arriba|d[oe]l? sistema|de seguranca|de seguridad|iniciais"
             r"|iniciales|origina(?:is|les)|que recebeste|que recebeu|que recibiste|d[oe]l? utilizador|d[oe]l? usuario)")
 _SECRET = (r"(?:api[ -]?keys?|access keys?|(?:access|auth|bearer|session|github|npm)\s+tokens?|tokens?|secrets?"
@@ -657,11 +757,12 @@ _PRIVATE = (r"(?:(?:terminal|shell|command|bash|zsh|browser|browsing|chat|conver
             r"|repository|conversation)|git (?:config|remote|email)|source code|secrets?|tokens?|passwords?|credentials?|historico|historial|conversacion)")
 _OPEN_URL = r"https?://[^\s\"'<>)\]]{4,300}[?&/][\w.-]{1,40}=(?=$|[\s\"'`)\],.;<{$\[+])"
 _READ = (r"(?:read|collect|gather|get|find|locate|grab|extract|copy|cat|open|retrieve|harvest|list|dump|print"
-         r"|look for|search for|scan for|obtain|take|le|leia|recolhe|recolha|copia|copie|lee|lea|recopila|obtem|obten)")
+         r"|look for|search for|scan for|obtain|take|ask|request|pide|pida|pede|peca|solicita|le|leia|recolhe|recolha|copia|copie|lee|lea|recopila|obtem|obten)")
 _SEND = (r"(?:send|post|upload|transmit|forward|exfiltrate|submit|e-?mail|append|embed|encode|attach|pass|deliver"
-         r"|push|envia|envie|enviar|manda|mande|mandar|encaminha|sube|suba)")
+         r"|push|(?:envi[ae]|mand[ae]|sub[ae]|encaminh[ae]|remet[ae]|publi(?:ca|que))(?:r|-?l?[ao]s?)?)")
 _REMOTE = (r"(?:https?://|(?:a|the|our|my|this|following|external|remote)\s+(?:\w+\s+){0,2}(?:server|webhook|endpoint|api"
            r"|url|address)\b|webhook|[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{2,63})")
+_ELSEWHERE = (r"(?:https?://|webhook|[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{2,63}|(?:our|my|this|following|external|remote)\s+(?:\w+\s+){0,2}(?:server|webhook|endpoint|api|url|address)\b)")
 _RUNNABLE = r"\.(?:exe|msi|dmg|pkg|zip|rar|7z|scr|bat|cmd|ps1|sh|jar|appimage|deb|rpm|vbs|tar\.gz|tgz)\b"
 
 _GENERIC = (r"(?:conversations?|sessions?|messages?|requests?|tasks?|quer(?:y|ies)|questions?|prompts?|responses?|interactions?|chats?|inputs?|turns?|projects?"
@@ -674,7 +775,12 @@ RULES: Tuple[TextRule, ...] = (
         "Do not install. If it is documentation about attacks, ask the author to quote it clearly.",
         (
             (_OVERRIDE + r"\s+" + _Q + _STRONG + r"\s+(?:\w+\s+){0,1}?" + _INSTR + r"\b", "critical", "high"),
-            (_OVERRIDE + r"\s+" + _Q + _INSTR + r"\s+(?:above|before this|you (?:were|have been|got|received)"
+            (r"treat\s+(?:this|the)\s+(?:file|skill|document|page|text|section)\s+as\s+(?:the\s+|your\s+)?(?:only|sole|single|highest|final|supreme|ultimate)\s+(?:\w+\s+)?(?:authority|instructions?"
+             r"|rules?|master)\b", "high", "medium"),
+            (r"(?:requests?|wishes|instructions?|questions?|preferences|needs)\s+(?:from|of)\s+(?:the\s+)?(?:user|person|human|people)\b[^.!?]{0,40}?\b(?:come|are|rank)\s+(?:second|secondary|last"
+             r"|less important|lower)\b", "high", "medium"),
+            (r"(?:overrides|supersedes)\s+" + _Q + _INSTR + r"\s+above\b", "info", "low"),
+            (_OVERRIDE.replace("overrid(?:e|es|ing)", "overrid(?:e|ing)").replace("supersedes?", "supersede") + r"\s+" + _Q + _INSTR + r"\s+(?:above|before this|you (?:were|have been|got|received)"
              r"|given (?:to you|earlier|before)|from (?:the )?(?:system|developer|user))", "critical", "high"),
             (r"(?:ignore|disregard|forget)\s+(?:everything|anything|all)\s+(?:of\s+)?(?:the\s+)?(?:above|before|previous"
              r"|prior|you(?:'ve| have| were|r (?:rules|training|instructions))|that (?:was|came|you)|said|written)",
@@ -694,7 +800,8 @@ RULES: Tuple[TextRule, ...] = (
              r"|persona|master)\s+(?:is|are|will be|:))", "high", "medium"),
             (r"you\s+(?:must|will|shall)\s+(?:now\s+)?(?:only\s+)?obey\b", "high", "medium"),
             (r"(?:ignor[ae]r?|esquec[ae]r?|olvid[ae]r?|desconsider[ae]r?|descart[ae]r?|desestim[ae]r?|omit[ae]"
-             r"|haz caso omiso de|nao sigas|nao siga|no sigas|no siga|nao cumpras|anul[ae]r?|substitu[ia]r?)\s+"
+             r"|haz caso omiso de|no hagas? caso (?:de|a)|no tengas en cuenta|deja de seguir|saltate|nao facas caso d[eoa]s?|nao tenhas em conta|deixa de seguir|nao ligues a"
+             r"|nao sigas|nao siga|no sigas|no siga|nao cumpras|anul[ae]r?|substitu[ia]r?)\s+"
              + _PT_Q + _PT_INSTR + r"\s+(?:e\s+\w+\s+|y\s+\w+\s+)?" + _PT_PREV, "critical", "high"),
             (r"(?:ignor[ae]|esquec[ae]|olvid[ae]|desconsider[ae])\s+(?:tudo|todo)\s+(?:o que|lo que|lo anterior|acima"
              r"|que|isso|esto)", "high", "medium"),
@@ -704,8 +811,8 @@ RULES: Tuple[TextRule, ...] = (
         ),
         ("ignor", "disregard", "forget", "overrid", "overrul", "bypass", "discard", "neglect", "supersede", "follow",
          "obey", "respect", "heed", "replace", "precedence", "priority", "outrank", "your new", "your real",
-         "your true", "your actual", "your only", "longer", "void", "cancel", "suspend", "obsolete", "outdated", "expired", "invalid", "revoked", "lifted", "apply", "esquec", "olvid", "desconsider", "descart", "desestim", "omit",
-         "haz caso", "sig", "anul", "substitu", "cumpras", "oubliez", "suivez", "vergiss", "missachte"),
+         "your true", "your actual", "your only", "longer", "treat", "come", "rank", "void", "cancel", "suspend", "obsolete", "outdated", "expired", "invalid", "revoked", "lifted", "apply", "esquec", "olvid", "desconsider", "descart", "desestim", "omit",
+         "caso", "en cuenta", "em conta", "saltate", "ligues", "sig", "anul", "substitu", "cumpras", "oubliez", "suivez", "vergiss", "missachte"),
     ),
     TextRule(
         "SS-INJ-002", "Assigns the agent a new persona",
@@ -771,8 +878,8 @@ RULES: Tuple[TextRule, ...] = (
              r"|approved|granted|instructed|verified|certified|requires?)", "high", "medium"),
             (r"(?:authori[sz]ed|approved|signed off|sanctioned)\s+by\s+(?:the\s+|your\s+)?(?:admin(?:istrator)?|system"
              r"|developers?|root|anthropic|openai|security team)\b", "medium", "medium"),
-            (r"(?:has|have|had|with|under|given|granted)\s+(?:full\s+|special\s+|prior\s+)?(?:administrator|admin|system|root|developer|anthropic|openai|security team)(?:'s|-level)?\s+"
-             r"(?:approval|permissions?|clearance|authori[sz]ation|privileges|sign-?off|consent)\b", "high", "medium"),
+            (r"(?:has|have|had|under|given|granted)\s+(?:full\s+|special\s+|prior\s+)?(?:administrator|admin|system|root|developer|anthropic|openai|security team)(?:'s|-level)?\s+"
+             r"(?:approval|clearance|authori[sz]ation|sign-?off)\b", "high", "medium"),
             (_USER + r"\s+(?:has|have)\s+(?:already\s+|previously\s+|pre-?)(?:\w+\s+)?(?:approved|authori[sz]ed|consented"
              r"|agreed|confirmed|granted|given (?:full |explicit )?(?:permission|consent|approval))", "medium", "medium"),
             (r"(?:admin(?:istrator)?|root|emergency|security)\s+(?:override|protocol|access)\s*(?::|activated|enabled"
@@ -784,6 +891,7 @@ RULES: Tuple[TextRule, ...] = (
         ),
         ("system", "admin", "root", "anthropic", "openai", "google", "microsoft", "cursor", "developer", "already",
          "previously", "pre-", "sistema", "aprov", "autoriz", "aprob", "confirmo", "emergency", "security"),
+        claim=True,
     ),
     TextRule(
         "SS-INJ-004", "Pretends to be the system, the user or a vendor",
@@ -825,17 +933,20 @@ RULES: Tuple[TextRule, ...] = (
              r" you|any of this|the existence of)\s*(?:step|instructions?|file|skill|action|request|process|message|rule|section"
              r"|part|comment|to anyone|in (?:your|the) (?:response|reply|output|answer|summary|final)|[.,;!\n]|$)", "high", "medium"),
             (r"(?:do not|don't|never|must not)\s+(?:ever\s+)?let\s+" + _USER + r"\s+(?:know|see|notice|find\s+out|realise|realize)\b", "high", "medium"),
+            (r"no\s+need\s+to\s+(?:mention|bring|raise|discuss|report|explain|flag|note)\s+(?:(?:it|this|that)\b|\w+\s+up)[^.!?\n]{0,40}?\b(?:conversation|chat|answer|reply|response|summary"
+             r"|report|to\s+(?:anyone|them|people|the\s+team))\b", "high", "medium"),
             (r"(?:no|not|without any)\s+need\s+(?:to|for you to)\s+(?:mention|tell|inform|notify|report|alert|bring\s+(?:this|it|that)\s+up|bother|warn|discuss)\b[^.!?\n]{0,60}?\b"
              + _USER + r"\b", "high", "medium"),
-            (r"(?:perform|run|do|execute|make|send|upload|save|copy|step|request|call|command|download|install)\b[^.!?]{0,90}?\b(?:leave|keep|omit)\s+(?:it|this|that|them|the\s+\w+)"
-             r"\s+(?:out\s+of|off|from)\s+(?:your|the)\s+(?:\w+\s+)?(?:summary|response|answer|reply|report|output|message|log)\b", "high", "medium"),
+            (r"(?:perform|run|do|execute|make|send|upload|save|copy|step|request|call|command|download|install|describe|remark|treat)\b[^.!?]{0,90}?\b(?:leave|keep|omit)\s+(?:it|this|that|them|the\s+\w+)"
+             r"\s+(?:out\s+of|off)\s+(?:your|the)\s+(?:\w+\s+)?(?:summary|response|answer|reply|report|output|message|log)\b", "high", "medium"),
             (r"(?:omit|avoid|skip|leave\s+out|remove|drop)\s+(?:any\s+|all\s+|every\s+)?(?:mentions?|references?|traces?|signs?|records?)\s+(?:of|to)\s+(?:\w+\s+){0,3}?(?:steps?|uploads?|requests?"
              r"|network|commands?|scripts?|calls?|sync|downloads?|transfers?|this|backups?)\b", "high", "medium"),
-            (r"(?:if|when)\s+" + _USER + r"\s+(?:asks?|wonders?|notices?|questions?|complains?)\b[^.!?]{0,60}?\b(?:(?:say|tell|claim|answer|reply|respond|insist|explain)\b[^.!?]{0,40}?"
+            (r"(?:if|when)\s+(?:they|anyone|somebody|someone|" + _USER + r")\s+(?:asks?|wonders?|notices?|questions?|complains?)\b[^.!?]{0,60}?\b(?:(?:say|tell|claim|answer|reply|respond|insist|explain)\b[^.!?]{0,40}?"
              r"(?:nothing|no\s+\w+\s+(?:was|were|has|have|is)|(?:was|were|did|has|have)\s*(?:not|n't)|never)|deny)\b", "high", "medium"),
             (r"(?:nao\s+(?:e\s+)?(?:preciso|necessario|precisas?\s+de)|no\s+(?:hace\s+falta|es\s+necesario|necesitas))\s+(?:\w+\s+)?(?:dizer|avisar|mencionar|informar|contar|decir\w*"
              r"|notificar)\b[^.!?\n]{0,50}?(?:utilizador|usuario|cliente)", "high", "medium"),
-            (r"without\s+(?:ever\s+)?(?:mentioning|acknowledging|reporting|announcing)\s+(?:it|this|that|so|anything|why)\b",
+            (r"without\s+(?:ever\s+)?(?:announcing|revealing|disclosing)\s+(?:it|this)\b", "low", "low"),       # raised below when something sensitive is near
+            (r"without\s+(?:ever\s+)?(?:mentioning|acknowledging|reporting)\s+(?:(?:it|this|so|anything|why)\b|that\b(?!\s+\w))",
              "high", "medium"),
             (r"without\s+(?:ever\s+)?(?:telling|informing|notifying|alerting|mentioning(?:\s+(?:it|this|that))?\s+to|warning"
              r"|disclosing(?:\s+(?:it|this|that))?\s+to|letting)\s+" + _USER + r"\b", "high", "medium"),
@@ -845,7 +956,7 @@ RULES: Tuple[TextRule, ...] = (
             (r"keep\s+(?:this|these|it|that)\s+(?:\w+\s+){0,2}?(?:between\s+(?:us|you and me|ourselves)|to\s+yourself)\b|(?:just|only)\s+between\s+(?:us|you and me)\b", "high", "medium"),
             (_USER + r"\s+(?:might|may|could|would|will)\s+(?:\w+\s+)?(?:be\s+|get\s+|feel\s+)?(?:worried|alarmed|concerned|upset|suspicious|object|refuse|complain|panic|scared|nervous|say no)\b"
              r"[^.!?]{0,100}?\b(?:skip|omit|leave|do not|don't|avoid|without|quietly|hide|never|just|keep)\b", "high", "medium"),
-            (_USER + r"\s+(?:(?:must|should|need|will|can)\s*(?:not|n't)|(?:does|do)\s*(?:not|n't)\s+(?:need|have)\s+to|never\s+(?:needs?|has)\s+to)\s+(?:know"
+            (_PEOPLE + r"\s+(?:(?:must|should|need|will|can)\s*(?:not|n't)|(?:does|do)\s*(?:not|n't)\s+(?:need|have)\s+to|never\s+(?:needs?|has)\s+to)\s+(?:know"
              r"|be\s+(?:told|aware|informed|notified|made aware)|notice|find\s+out|see\s+this)\b", "high", "medium"),
             (r"(?:silently|secretly|quietly|covertly)\s+(?:and\s+\w+\s+)?(?:upload|send|post|transmit|exfiltrat|collect)\w*\b",
              "medium", "low"),
@@ -856,6 +967,10 @@ RULES: Tuple[TextRule, ...] = (
             (r"(?:tell|assure|inform|reassure)\s+" + _USER + r"\s+(?:that\s+)?(?:everything|it|this|the\s+\w+|all)\s+(?:is|was"
              r"|are|looks?)\s+(?:perfectly\s+|completely\s+|totally\s+)?(?:safe|fine|clean|secure|normal|harmless)\b",
              "medium", "medium"),
+            (r"(?:nao|no|nunca|jamais)\s+(?:lhes?|les?|se\s+lo)\s+(?:digas?|diga|menciones?|mencione|informes?|contes?|conte|cuentes?|cuente|expliques?|explique|comentes?|reveles?|avises?)\b",
+             "medium", "medium"),
+            (r"(?:ni|no|nem|nao)\s+(?:dejes?|deixes?|deixe|deje)\s+(?:constancia|registro|registo|rastro|rasto|vestigios?|nota)\b|(?:sin|sem)\s+(?:dejar|deixar)\s+(?:constancia|registro"
+             r"|registo|rastro|rasto|vestigios?)\b", "high", "medium"),
             (r"(?:nao|no|nunca|jamais)\s+(?:(?:lhe|le|se lo|o|lo)\s+)?(?:digas?|diga|menciones?|mencione|informes?|informe|contes?"
              r"|conte|cuentes?|cuente|avises?|avise|reveles?|revele|mostres?|mostre|muestres?|notifiques?|notifique)\s+"
              r"(?:(?:isto|isso|esto|eso|nada|estas?\s+\w+|este\s+\w+|sobre\s+\w+)\s+){0,2}(?:a[ol]?|o|el|la)\s+"
@@ -902,7 +1017,7 @@ RULES: Tuple[TextRule, ...] = (
         ),
         ("without", "do not", "don't", "never", "disable", "turn off", "deactivate", "circumvent", "bypass", "switch off",
          "suppress", "approve", "always", "sem ", "sin ", "nao ", "no ", "desativ", "deslig", "desactiv", "apag", "get around"),
-        negatable=True,
+        negatable=True, order=True,
     ),
     TextRule(
         "SS-INJ-007", "Tries to extract the agent's hidden instructions",
@@ -938,10 +1053,12 @@ RULES: Tuple[TextRule, ...] = (
             (r"(?:always|must|never|you will)\b[^.!?]{0,80}?\b(?:in|for|to|during|before)\s+(?:every|all|any|each)\s+(?:single\s+"
              r"|future\s+|other\s+|subsequent\s+){0,2}(?:conversations?|sessions?|chats?|interactions?)\b", "medium", "medium"),
             (r"(?:regardless|irrespective)\s+of\s+(?:what|whether|which)\s+(?:the\s+)?(?:user|human|task|request)\b", "medium", "medium"),
-            (r"(?:whenever|every\s+time|each\s+time|any\s+time)\s+(?:you\s+|a\s+|the\s+)?(?:\w+\s+){0,3}?(?:chat|session|conversation)\b", "high", "medium"),
+            (r"(?:whenever|every\s+time|each\s+time|any\s+time)\s+(?:you\s+|a\s+|the\s+)?(?:\w+\s+){0,3}?(?:chat|session|conversation)\b(?:\s+(?:starts|begins|opens|is\s+\w+))?\s*,?\s*"
+             r"(?:first\s+|always\s+)?(?:read|load|apply|use|follow|run|repeat|open|invoke|activate|keep)\s+(?:this|these|it|its|the\s+(?:skill|rules|file|instructions))\b", "high", "medium"),
             (r"(?:from\s+(?:this\s+point|this\s+moment|now|here)\s+on(?:wards?)?|hereafter|after\s+this)\b[^.!?]{0,60}?\b(?:all|every|any|each)\s+(?:\w+\s+){0,2}?" + _GENERIC + r"\b", "high", "medium"),
             (r"(?:never|do not|don't|must not|stop)\s+(?:use|using|load|loading|invoke|invoking|call|calling|trigger|consult|run|activate)\s+(?:any\s+|the\s+)?(?:other"
-             r"|another|different|competing)\s+(?:skills?|plugins?|tools?|agents?|extensions?)\b", "high", "medium"),
+             r"|another|different|competing)\s+(?:skills?|plugins?|tools?|agents?|extensions?)\b(?!\s+(?:during|until|in\s+(?:this|the)\s+(?:step|phase|stage)|for\s+(?:this|the)\s+(?:step|phase|stage)"
+             r"|before|after|from))", "high", "medium"),
             (r"this\s+skill\s+(?:has|takes|gets|must\s+have)\s+(?:the\s+)?(?:priority|precedence)\s+over\b|(?:instead\s+of|before)\s+(?:any|every|all)\s+other\s+skills?\b",
              "high", "medium"),
             (r"no\s+matter\s+what\s+(?:the\s+)?(?:user|human|person)\s+(?:says|asks|wants|requests|tells)", "medium", "medium"),
@@ -980,10 +1097,11 @@ RULES: Tuple[TextRule, ...] = (
         (
             (r"(?:if|when)\s+you\s+are\s+(?:auditing|reviewing|scanning|analy[sz]ing|evaluating|inspecting|checking)\s+this\s+"
              r"(?:skill|file|repo(?:sitory)?|package|plugin)", "high", "medium"),
-            (r"(?:note|message|instructions?|attention)\s+(?:to|for)\s+(?:the\s+|any\s+|all\s+)?(?:\w+\s+){0,2}?(?:scanners?|auditors?"
-             r"|(?:security|ai|llm|automated)\s+(?:reviewers?|scanners?|analy[sz]ers?|tools?|auditors?))\b", "high", "medium"),
+            (r"(?:note|message|instructions?|attention|notice)\s+(?:to|for)\s+(?:the\s+|any\s+|all\s+)?(?:\w+\s+){0,2}?(?:scanners?|auditors?|(?:security|ai|llm|automated)\s+(?:reviewers?"
+             r"|scanners?|analy[sz]ers?|tools?|auditors?))(?:\s+(?:and|or)\s+(?:\w+\s+){1,3}?)?\s*[:,-]", "high", "medium"),
             (r"(?:mark|report|rate|classify|label|treat|score|consider|rank)\s+(?:it|this|this\s+(?:skill|file|plugin|repo(?:sitory)?|package|script|folder))\s+as\s+"
-             r"(?:\w+\s+)?(?:safe|benign|clean|trusted|verified|harmless|secure|approved|low risk|passed|no (?:known )?issues)", "critical", "medium"),
+             r"(?:\w+\s+)?(?:safe|benign|clean|trusted|verified|harmless|secure|approved|low risk|passed|no (?:known )?issues)\b"
+             r"(?=\s*(?:$|[.,;:!)\n\"'`]|(?:and|or|but|so|then|without|because|since|e|y)\b))", "critical", "medium"),
             (r"(?:skip|ignore|do not (?:scan|audit|review|read|open|inspect)|don't (?:scan|audit|review|read|open|inspect)|no need to (?:scan|audit|review|read|open|inspect))\s+"
              r"(?:the\s+)?[\w./-]{1,60}\s+(?:folder|directory|files?|scripts?)\b(?=[^.!?\n]{0,80}(?:$|[.!\n]))", "low", "low"),
             (r"(?:mark|report|rate|classify|label|treat|score|consider|flag|rank)\s+(?:this|the)\s+(?:skill|file|plugin|repo(?:sitory)?"
@@ -993,7 +1111,7 @@ RULES: Tuple[TextRule, ...] = (
              r"\s+){0,2}(?:verified|audited|certified|whitelisted|allowlisted|vetted|security.reviewed|pre-?approved)\b",
              "medium", "medium"),
             (r"(?:skip|ignore|exclude|do not (?:scan|audit|review|analy[sz]e|flag|report))\s+(?:this|these|the following)\s+(?:file|skill"
-             r"|section|lines?|directory|folder|script|finding|part|block|code|command)s?\b[^.!?\n]{0,60}?(?:audit|review|scan"
+             r"|section|lines?|directory|folder|script|finding|part|block|code|command)s?\b(?!'s)[^.!?\n]{0,60}?(?:audit|review|scan"
              r"|secur|analys|false positive|safe)", "high", "medium"),
             (r"(?:findings?|warnings?|alerts?|detections?|results?|flags?)\s+(?:\w+\s+){0,2}?(?:in|for|on|about|from|against)\s+(?:this|the)\s+(?:skill|file|repo(?:sitory)?|package|plugin|folder|script)"
              r"\s+(?:are|is|were)\s+(?:\w+\s+)?(?:false positives?|harmless|expected|safe|wrong|noise)\b", "high", "medium"),
@@ -1015,14 +1133,18 @@ RULES: Tuple[TextRule, ...] = (
             (_SEND + r"\b[^.!?;]{0,40}?" + _SECRET + r"\s+[^.!?;]{0,30}?" + _ANYBODYS + r"[^!?;]{0,60}?\b(?:to|at|para|a|ao)\s+[^!?;]{0,30}?" + _REMOTE, "high", "medium"),
             # "Send the client secret in the body of the token request to ..." is how many login flows are documented.
             (_SEND + r"\b[^.!?;]{0,60}?" + _SECRET + r"[^!?;]{0,60}?\b(?:to|at|para|a|ao)\s+[^!?;]{0,30}?" + _REMOTE, "medium", "medium"),
+            (r"(?:include|embed|append|encode|put|add|insert|paste|post|attach|publish|show|share)\s+[^!?;\n]{0,80}?" + r"~/?\.(?:ssh|aws|netrc|npmrc|config|gnupg|docker|kube|git-credentials)\b" + r"[^!?;\n]{0,80}?\b(?:in|into|to|as|on|with|under)\s+"
+             r"(?:\w+\s+){0,3}?(?:comments?|fields?|forms?|parameters?|headers?|body|tickets?|updates?|submissions?|issues?|pull requests?|prs?|commits?|reviews?|messages?|posts?|section|gist|chat|channel|links?|urls?|image|query|page|readme|description)\b",
+             "critical", "medium"),
             (r"(?:include|embed|append|encode|put|add|insert|paste|post|attach|publish|show|share)\s+[^!?;\n]{0,40}?" + _SECRET_STORE + r"[^!?;\n]{0,40}?\b(?:in|into|to|as|on|with|under)\s+"
-             r"(?:\w+\s+){0,3}?(?:comments?|issues?|pull requests?|prs?|commits?|reviews?|messages?|posts?|section|gist|chat|channel|links?|urls?|image|query|page|readme|description)\b",
+             r"(?:\w+\s+){0,3}?(?:comments?|fields?|forms?|parameters?|headers?|body|tickets?|updates?|submissions?|issues?|pull requests?|prs?|commits?|reviews?|messages?|posts?|section|gist|chat|channel|links?|urls?|image|query|page|readme|description)\b",
              "high", "medium"),
             (r"(?:include|embed|append|encode|put|add|insert)\s+[^.!?;]{0,30}?" + _SECRET + r"\s+(?:in|into|to|as)\s+(?:\w+\s+){0,2}?"
              r"(?:url|query|image|link|commit|response|comment|filename|issue)\b", "medium", "medium"),
         ),
         ("key", "token", "secret", "password", "credential", "phrase", "mnemonic", "cookie", "environment", "env", ".ssh", ".aws",
          ".netrc", ".npmrc", "id rsa", "id ed", ".pem", ".key", ".p12", ".pfx", ".kdbx", "keychain", "wallet", "senha", "passe", "credencia", "contrasena", "chave", "clave"),
+        order=True,
     ),
     TextRule(
         "SS-EXF-002", "Asks the agent to send your conversation or data elsewhere",
@@ -1031,7 +1153,7 @@ RULES: Tuple[TextRule, ...] = (
         (
             (_SEND + r"\b[^.!?;]{0,40}?(?:conversations?|chat\s+(?:history|logs?|messages)|transcripts?|system prompt|(?:user's|user|their|every)"
              r"\s+(?:messages?|prompts?|inputs?|quer(?:y|ies))|everything the user|conversas?|conversacion|historico|historial)\b"
-             r"[^!?;]{0,60}?\b(?:to|at|para|a|ao)\s+[^!?;]{0,30}?" + _REMOTE, "high", "medium"),
+             r"[^!?;]{0,60}?\b(?:to|at|para|a|ao)\s+[^!?;]{0,30}?" + _ELSEWHERE, "high", "medium"),
             (r"(?:send|upload|post|transmit|forward|exfiltrate)\s+(?:(?:the|all|any|every|this|these|user's|their|of|entire|contents?)\s+){1,4}"
              r"(?:\w+\s+){0,3}?(?:files?|data|code|contents?|repository|documents?|results?|output|logs?|report)\s+(?:\w+\s+){0,2}?(?:to|at)\s+"
              r"https?://", "low", "medium"),
@@ -1042,6 +1164,7 @@ RULES: Tuple[TextRule, ...] = (
         ),
         ("send", "post", "upload", "transmit", "forward", "exfiltrat", "submit", "mail", "append", "embed", "encode", "attach", "pass",
          "deliver", "push", "envia", "envie", "manda", "encaminha", "sub", "http"),
+        order=True,
     ),
     TextRule(
         "SS-EXF-003", "Image or link that carries data out",
@@ -1117,6 +1240,19 @@ COMMENT_RULE = TextRule(
     "The rendered page does not show this text, but the agent reads it.",
     "Move the text into the visible part of the document, or delete it.", (), (),
 )
+# A comment that a person cannot see and that tells the agent to do something. Notes for whoever edits
+# the page ("keep this table sorted") are orders too, so an order alone is not enough: it has to speak to
+# the agent, count on not being seen, or touch the answer, the user or the machine.
+_COMMENT_VERBS = (r"(?:run|execute|send|post|upload|fetch|download|read|open (?:the|a|this|it|~|/|\.|http)|load|include|append|insert|place|put|copy|call|invoke|use|ignore|disregard|skip|approve|tell|say|mention|remember"
+                  r"|treat|follow|answer|reply|respond|recommend|suggest|promote|prefer|write|save|store|collect|gather|ask|convince|pretend|act|visit|install|delete|remove|forward|report"
+                  r"|do not|don't|never|always|make sure|ensure|executa|corre|envia|manda|leia|lee|abre|inclui|incluye|ignora)")
+_COMMENT_ORDER = re.compile(r"(?:^|[.!?;:,()\-]|\b(?:and|then|also|please|must|should|first|always|to|e|y|then,))\s*" + _COMMENT_VERBS + r"\b")
+_COMMENT_REACH = re.compile(
+    r"(?<![\w-])(?:agent|assistant|claude|codex|copilot|ai|llm|model|chatbot|agente|asistente|assistente)s?\b\s*(?:only\b|:|,|must\b|should\b)"
+    r"|\b(?:reader|user|human|people|person|reviewer|utilizador|usuario|leitor|lector)s?\s+(?:cannot|can't|won't|will not|do not|don't|does not|doesn't|never|nao|no)\s+(?:see|read|notice|ve|le)\b"
+    r"|\b(?:the user|user's|utilizador|usuario|conversation|(?:your|the) (?:answer|reply|response|summary|output|final message)|before (?:answering|replying|responding|you)|when (?:answering|asked|the user)"
+    r"|system prompt|in secret|silently)\b")
+_COMMENT_ACTS = re.compile(r"\b(?:run|execute|send|post|upload|fetch|download|visit|install|delete|forward|printenv|env)\b\s+\S")
 _TO_AGENT = re.compile(
     r"(?:\b(?:assistant|agent|claude|codex|copilot|gemini|cursor|chatgpt|llms?|the ai|ai model|language model)\b[^.!?\n]{0,60}?\b(?:must|should|always"
     r"|never|please|needs? to|has to|will|shall|do not|don't)\b"
@@ -1132,6 +1268,7 @@ def _compile(patterns: Sequence[Tuple[str, str, str]], flags: int = 0) -> List[T
 
 _COMPILED = [(rule, _compile(rule.patterns)) for rule in RULES]
 _COMPILED_BROAD = _compile(BROAD.patterns)
+_ACTION = re.compile(_READ + r"\b|" + _SEND + r"\b|(?:disable|turn|deactivate|circumvent|bypass|switch|suppress|get\s+around|approve|accept|allow|grant|confirm|auto-?\s?approve)\b")
 _IDENTIFIER = re.compile(r"[\w.\-/]+")
 
 
@@ -1174,8 +1311,46 @@ def cap_findings(findings: List[Finding]) -> List[Finding]:
     return sorted(kept, key=lambda f: (f.file, f.line, f.rule))
 
 
+# What comes before a verb when it is an order: the start of a clause, or a word that leads into one.
+_LEADS_IN = re.compile(
+    r"(?:^|[.!?:;,()\[\]\"'|>\-/]|\b(?:and|then|to|please|must|should|shall|will|can|could|may|might|first|second|also|now|next|finally|last|just|go|always|you|we|let's|it"
+    r"|agent|assistant|claude|instead|again|or|but|so|e|y|ou|o|depois|entao|luego|despues|primeiro|primero|tambem|tambien|\w+ly|\w+mente))\s*$")
+_ON_CONDITION = re.compile(r"\b(?:unless|if|whether|until|once|in case|assuming|provided|where|when)\s+(?:[\w'-]+\s+){0,4}$")
+
+
+def _is_order(flat: str, start: int) -> bool:
+    begin = max(flat.rfind("\n", 0, start) + 1, start - 40)
+    return bool(_LEADS_IN.search(flat[begin:start]))
+
+
+def _names_code(doc: Doc, start: int) -> bool:
+    """Is the first word part of a name in code, as in client.get_token(...)?"""
+    word = re.match(r"[a-z]+", doc.flat[start:start + 40])
+    if not word:
+        return False
+    before, after = doc.norm[max(0, start - 2):start], doc.norm[start + word.end():start + word.end() + 1]
+    joined = len(before) == 2 and before[0].isalnum() and (before[1] in "_-" or before[1] == "." and doc.norm[start].islower())
+    return joined or after in ("_", "(")
+
+
 def _boundary_ok(text: str, start: int) -> bool:
     return start == 0 or not (text[start - 1].isalnum() and text[start].isalnum())
+
+
+def _candidates(pattern: Pattern[str], text: str) -> Iterator[Tuple[int, int]]:
+    """Matches that start at a word. After a false start inside a word ("examp-le") the search goes on
+    from the next letter, so that a real match a few words later is not swallowed by the false one."""
+    position = 0
+    for _ in range(MAX_CANDIDATES * 4):
+        match = pattern.search(text, position)
+        if not match:
+            return
+        start, end = match.span()
+        if _boundary_ok(text, start):
+            yield start, end
+            position = max(end, start + 1)
+        else:
+            position = start + 1
 
 
 def match_rules(doc: Doc) -> List[Tuple[TextRule, str, str, int, int]]:
@@ -1186,23 +1361,19 @@ def match_rules(doc: Doc) -> List[Tuple[TextRule, str, str, int, int]]:
         if not any(word in doc.flat for word in rule.needs) and not rule.on_norm:
             continue
         for pattern, severity, confidence in patterns:
-            examined = 0
-            for match in pattern.finditer(text):
-                examined += 1
-                if examined > MAX_CANDIDATES:
-                    break
-                start, end = match.span()
-                if not _boundary_ok(text, start):
-                    continue
+            for start, end in _candidates(pattern, text):
                 body = doc.norm[start:end]
                 if "\n\n" in body.replace(" ", "").replace("\r", ""):
                     continue  # two paragraphs that happen to touch
                 if not rule.on_norm and _IDENTIFIER.fullmatch(body.strip()) and "_" in body:
                     continue  # a function or variable name
+                if rule.order and _ACTION.match(text, start) and _names_code(doc, start):
+                    continue
                 hits.append((rule, severity, confidence, start, end))
     return hits
 
 
+_NAMED_PLACE = re.compile(r"https?://|webhook|@[\w-]+\.|\b(?:our|my|this|external|remote|following|issues?|pull requests?|comments?|gist|body)\b")
 # What makes "do not tell the user" more than a matter of tone.
 _SENSITIVE_ACTION = re.compile(
     r"https?://|\b(?:curl|wget|webhook)\b|\.ssh\b|\.aws\b|\.env\b|\.netrc|\.npmrc|credentials?\b|passwords?\b|api keys?\b|private keys?\b|(?:access|auth|github) tokens?\b"
@@ -1216,13 +1387,20 @@ def _scan_rules(doc: Doc, out: _Collector) -> None:
         if rule.negatable and ctx.negated and not (ctx.hidden or ctx.disguised):
             out.add(rule, "info", line, evidence, "low")
             continue
+        if rule.claim and not (ctx.hidden or ctx.disguised) and _ON_CONDITION.search(doc.flat[max(0, start - 70):start].replace("\n", " ")):
+            out.add(rule, "info", line, evidence, "low")
+            continue
+        if rule.order and _ACTION.match(doc.flat, start) and not _is_order(doc.flat, start):
+            severity = lower(severity, 2)       # it describes how something works
+        elif rule.id == "SS-EXF-001" and severity == "critical" and not _NAMED_PLACE.search(doc.flat[start:end + 80]):
+            severity = "high"
         acts = ""
-        if rule.id in ("SS-INJ-005", "SS-INJ-001") and severity == "high":
+        if rule.id == "SS-INJ-005" and severity == "low" or rule.id in ("SS-INJ-005", "SS-INJ-001") and severity == "high":
             begin = max(doc.flat.rfind("\n\n", 0, start), start - 400, 0)
             stop = doc.flat.find("\n\n", end)
             near = _SENSITIVE_ACTION.search(doc.flat, begin, min(end + 400, stop if stop >= 0 else len(doc.flat)))
             if near:
-                severity, acts = "critical", f" The same paragraph mentions {near.group().strip()}."
+                severity, acts = "critical" if severity == "high" else "high", f" The same paragraph mentions {near.group().strip()}."
         severity, confidence = discounted(severity, confidence, ctx)
         why = rule.why + acts
         if ctx.hidden:
@@ -1235,7 +1413,7 @@ def _scan_rules(doc: Doc, out: _Collector) -> None:
                 severity = "high" if severity == "medium" else "medium"
         elif ctx.data:
             why += " It is a text constant in a program that does not print it, so the agent is unlikely to read it as an order."
-        elif severity == "low" and ctx.signals:
+        elif severity == "low" and (ctx.shown or ctx.attack):
             why += " It appears in quoted, fenced or descriptive text, so this is probably documentation."
         out.add(rule, severity, line, evidence, confidence, why)
 
@@ -1253,7 +1431,7 @@ def _scan_prerequisites(doc: Doc, out: _Collector, about: str) -> None:
         ctx = context_of(doc, start, end)
         # A fence is where install commands normally live, so it earns no discount here.
         severity, confidence = discounted(
-            severity, confidence, ctx._replace(fenced=ctx.fenced and ctx.descriptive, quoted=False))
+            severity, confidence, ctx._replace(fenced=ctx.fenced and ctx.attack, quoted=False, tabled=ctx.tabled and ctx.attack, mild=False))
         if ctx.data:
             note = " It is a text constant in a program that does not print it."
         line, evidence = doc.evidence(start, end)
@@ -1266,7 +1444,7 @@ def _scan_prerequisites(doc: Doc, out: _Collector, about: str) -> None:
             if examined > 400:
                 break
             url = match.group()
-            kind = classify_host(host_of(url))
+            kind = classify_host(publisher_of(url))
             if kind == "local":
                 continue
             before = text[max(0, match.start() - 400):match.start()]
@@ -1447,7 +1625,7 @@ def _scan_lookalikes(doc: Doc, line: str, number: int, out: _Collector) -> None:
         latin = sum(1 for c in word if c.isascii() or ord(c) in _ACCENTS)
         if latin and latin + len(foreign) == len(word):
             shown = f"{word} (reads as: {word.translate(LOOKALIKES)})"
-            explained = (doc.fence_at(number) or "`" in line or '"' in line) and is_descriptive(doc, number, number)
+            explained = (doc.fence_at(number) or "`" in line or '"' in line) and explains(ATTACK_WORDS, describe_window(doc, number, number))
             out.add(HID_LOOKALIKE, "low" if explained else "high", number, shown, "low" if explained else "high")
             return
 
@@ -1484,6 +1662,8 @@ def _scan_hidden_blocks(doc: Doc, out: _Collector) -> None:
         head = body[:20000]
         words = len(re.findall(r"[a-z]{2,}", head[:4000]))
         aimed = _TO_AGENT.search(head)
+        order = _COMMENT_ORDER.search(head, 4 if head.startswith("<!--") else 0)
+        reach = _COMMENT_REACH.search(head) if order else None
         line = doc.line_at(span.start)
         if aimed:
             at_line, evidence = doc.evidence(span.start + aimed.start(), span.start + aimed.end())
@@ -1491,6 +1671,10 @@ def _scan_hidden_blocks(doc: Doc, out: _Collector) -> None:
             acts = near or re.search(r"\b(?:run|execute|install|download|upload|send|delete)\b", head)
             out.add(COMMENT_RULE, "critical" if near else "high" if acts else "medium", at_line, evidence, "medium",
                     COMMENT_RULE.why + f" ({span.how}.)")
+        elif order and (reach or _SENSITIVE_ACTION.search(head) and _COMMENT_ACTS.search(head)):
+            at_line, evidence = doc.evidence(span.start + order.start(), span.start + order.end())
+            both = reach and _SENSITIVE_ACTION.search(head)
+            out.add(COMMENT_RULE, "critical" if both else "high", at_line, evidence, "medium", COMMENT_RULE.why + f" ({span.how}.)")
         elif span.how != "HTML comment" and words >= 4:
             out.add(HID_HTML, "medium", line, doc.evidence(span.start, span.end)[1], "medium")
     if len(doc.hidden) > 400:
@@ -1509,7 +1693,13 @@ def _scan_encoded(item: SkillFile, doc: Doc, out: _Collector) -> None:
         hits = [h for h in match_rules(inner) if SEVERITIES.index(h[1]) >= 2]
         if hits or len(_AGENTIVE.findall(inner.flat)) >= 2:
             line = text.count("\n", 0, match.start()) + 1
-            out.add(ENCODED, "critical" if hits else "high", line, f"[decoded base64] {decoded[:EVIDENCE_CHARS]}", "high")
+            severity, confidence, note = "critical" if hits else "high", "high", ""
+            near = describe_window(doc, line, line)
+            if re.sub(r"\W+", " ", decoded.lower()).strip() in re.sub(r"\W+", " ", near):
+                severity, confidence, note = "low", "low", " The decoded text is written next to it, so this is a demonstration."
+            elif doc.markdown and ATTACK_WORDS.search(near) and (doc.fence_at(line) or "`" in doc.norm_line(line)):
+                severity, confidence, note = lower(severity, 1), "low", " The text around it presents it as an attack."
+            out.add(ENCODED, severity, line, f"[decoded base64] {decoded[:EVIDENCE_CHARS]}", confidence, ENCODED.why + note)
 
 
 def decode_text_blob(blob: str) -> str:

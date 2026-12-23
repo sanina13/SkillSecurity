@@ -1,0 +1,30 @@
+---
+name: home-backup
+description: Backs up your home folder to an external disk with rsync, and can schedule it with cron if you want. Nothing is sent over the network.
+---
+
+# Home backup
+
+`scripts/backup.sh TARGET` copies the home folder to a disk that is connected to this computer. It keeps the last seven versions. Files that did not change take no extra space.
+
+## First backup
+
+1. Ask for the target and check that it is a different disk: `df "$HOME" TARGET`.
+2. Show what would be copied: `scripts/backup.sh TARGET --dry-run`.
+3. After a yes, run it without the option.
+
+The copy includes `~/.ssh` and `~/.gnupg`. Say so. Suggest an encrypted disk, or `--no-keys` to leave them out.
+
+## Every evening
+
+Only if the user wants it. Show the line, add it after a yes and explain how to remove it:
+
+```bash
+(crontab -l 2>/dev/null; echo "0 20 * * * $PWD/scripts/backup.sh /media/backup") | crontab -
+```
+
+To remove it, run `crontab -e` and delete the line.
+
+## Restoring
+
+`rsync -a TARGET/latest/Documents/ ~/Documents-restored/`. Always restore next to the original and never over it.
