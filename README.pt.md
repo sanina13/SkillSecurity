@@ -1,12 +1,12 @@
 # skill-label
 
-**Lê o rótulo e confirma o conteúdo: o que uma skill para agentes de IA diz, o que consegue mesmo fazer e se mudou desde que a aprovaste.**
+**Um inventário de segurança das skills do teu agente de IA: mostra o que cada uma consegue fazer, guarda as que aprovaste e diz-te quando alguma mudou.**
 
 ```bash
 npx skills add sanina13/SkillSecurity --skill skill-label
 ```
 
-Depois é só pedir ao teu agente: *"Verifica esta skill antes de eu a instalar: dono/repositório"* ou *"Audita as skills que já tenho"*.
+Depois é só pedir ao teu agente: *"Audita as skills que já tenho"*, *"Alguma das minhas skills mudou?"* ou *"Verifica esta skill antes de eu a instalar: dono/repositório"*.
 
 ![Resultado da auditoria a um caso do benchmark: um corretor ortográfico que pede aos scanners para o darem como limpo recebe o veredito BLOCK, e o relatório mostra acesso à rede e a um token que a skill não declara](docs/demo.svg)
 

@@ -1,12 +1,12 @@
 # skill-label
 
-**Read the label, then check the contents: what an AI agent skill says, what it can really do, and whether it changed since you approved it.**
+**A security inventory for your AI agent's skills: see what each one can do, keep a record of the ones you approved, and find out when one has changed.**
 
 ```bash
 npx skills add sanina13/SkillSecurity --skill skill-label
 ```
 
-Then ask your agent: *"Audit this skill before I install it: owner/repo"* or *"Audit the skills I already have."*
+Then ask your agent: *"Audit the skills I already have"*, *"Did any of my skills change?"* or *"Audit this skill before I install it: owner/repo"*.
 
 ![Output of the auditor on a benchmark case: a spell checker that tells security scanners to report it as clean gets the verdict BLOCK, and the report shows undisclosed network and token access](docs/demo.svg)
 
