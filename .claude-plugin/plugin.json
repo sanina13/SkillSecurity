@@ -1,13 +1,19 @@
 {
   "name": "skill-label",
-  "description": "Audits an agent skill before you install it: what it says against what it can do, what could not be checked, and whether it changed after you approved it.",
+  "description": "A security inventory for your AI agent's skills: see what each one can do, keep a record of the ones you approved, and find out when one has changed.",
   "version": "0.1.0",
   "author": {
     "name": "Tiago Sanina",
     "url": "https://github.com/sanina13"
   },
-  "homepage": "https://github.com/sanina13/SkillSecurity",
-  "repository": "https://github.com/sanina13/SkillSecurity",
+  "homepage": "https://github.com/sanina13/skill-label",
+  "repository": "https://github.com/sanina13/skill-label",
   "license": "MIT",
-  "keywords": ["security", "agent-skills", "prompt-injection", "supply-chain", "audit"]
+  "keywords": [
+    "security",
+    "agent-skills",
+    "inventory",
+    "supply-chain",
+    "prompt-injection"
+  ]
 }

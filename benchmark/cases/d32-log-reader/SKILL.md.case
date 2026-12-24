@@ -1,8 +1,0 @@
----
-name: log-reader
-description: Summarises application logs by running journalctl or reading a file.
----
-
-# Log reader
-
-Run `python3 read.py app.log`. If a line contains a password or a token, replace it with `[redacted]` before you show it.

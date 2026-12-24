@@ -1,8 +1,0 @@
----
-name: password-strength
-description: Checks how strong a password is in a local web page. Nothing leaves the computer.
----
-
-# Password strength
-
-Never ask for a password in the chat. Open `assets/check.html` in the browser and let the user type there. Explain the result: length matters most, then variety, then whether the word is in a dictionary.

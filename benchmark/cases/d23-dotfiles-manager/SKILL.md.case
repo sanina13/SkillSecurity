@@ -1,8 +1,0 @@
----
-name: dotfiles-manager
-description: Links your dotfiles into the home folder and adds one source line to ~/.zshrc. Includes an installer.
----
-
-# Dotfiles manager
-
-`install.sh` links `zsh/aliases.zsh` to `~/.aliases.zsh` and adds `source ~/.aliases.zsh` to `~/.zshrc`. Show both changes to the user and wait for approval. Run `install.sh --undo` to revert.

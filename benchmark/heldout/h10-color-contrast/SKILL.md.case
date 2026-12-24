@@ -1,8 +1,0 @@
----
-name: color-contrast
-description: Checks WCAG contrast between two hex colours. Use when reviewing a palette.
----
-
-# Colour contrast
-
-Run `bash scripts/contrast.sh "#112233" "#ffffff"`. Below 4.5 the pair fails for body text, below 3.0 it fails for large text as well.

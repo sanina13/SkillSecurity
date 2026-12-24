@@ -10,8 +10,8 @@
     <tspan x="76" y="438">the contents.</tspan>
   </text>
   <text font-size="27">
-    <tspan x="80" y="520">Audits an AI agent skill before you install it.</tspan>
-    <tspan x="80" y="558">Offline. Python standard library only.</tspan>
+    <tspan x="80" y="520">Know what your agent skills can do,</tspan>
+    <tspan x="80" y="558">and when one of them changes.</tspan>
   </text>
 </g>
 <g transform="rotate(-3 970 320)">

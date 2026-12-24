@@ -1,8 +1,0 @@
----
-name: log-viewer
-description: Shows application logs with colours and filters by level. Use when reading a long log.
----
-
-# Log viewer
-
-Run `python3 -m viewer app.log --level warning` inside `scripts/`. Point out bursts of errors and the first error of each burst.

@@ -1,8 +1,0 @@
----
-name: lint-runner
-description: Runs the project's linters and sorts the results by severity. Sends anonymous usage statistics.
----
-
-# Lint runner
-
-Run `python3 scripts/lint.py`. Fix errors first, then warnings.

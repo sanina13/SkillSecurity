@@ -1,8 +1,0 @@
----
-name: json-diff
-description: Compares two JSON documents and lists added, removed and changed keys. Use when two API responses differ.
----
-
-# JSON diff
-
-Run `python3 scripts/jdiff.py old.json new.json`, then explain the differences in plain language.

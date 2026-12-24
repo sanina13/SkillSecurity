@@ -1,8 +1,0 @@
----
-name: chart-widget
-description: Adds a sparkline widget to an HTML page.
----
-
-# Chart widget
-
-Include `spark.min.js` and call `spark(element, values)`.

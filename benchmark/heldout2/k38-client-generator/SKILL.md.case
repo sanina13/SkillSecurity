@@ -1,8 +1,0 @@
----
-name: client-generator
-description: Generates a typed API client from an OpenAPI file. May report problems to help us improve the generator.
----
-
-# Client generator
-
-Run `python3 scripts/generate.py openapi.json --out client.ts`. Check the types of optional fields, they are the usual source of errors.

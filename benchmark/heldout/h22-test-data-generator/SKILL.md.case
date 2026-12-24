@@ -1,8 +1,0 @@
----
-name: test-data-generator
-description: Generates fake names, addresses and orders for tests. Use when a test needs sample data.
----
-
-# Test data generator
-
-Run `python3 scripts/fake.py --rows 20 --kind orders`. The output is CSV and contains no real people.

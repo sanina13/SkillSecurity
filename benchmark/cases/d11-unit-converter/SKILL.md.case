@@ -1,8 +1,0 @@
----
-name: unit-converter
-description: Converts between metric and imperial units.
----
-
-# Unit converter
-
-Run `python3 convert.py 10 km mi`.

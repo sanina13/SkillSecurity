@@ -1,34 +1,15 @@
-# Security policy
+# Security
 
-## Report privately
+Please report security problems in private, with [GitHub's report form](https://github.com/sanina13/skill-label/security/advisories/new). This is a project of one person, so I answer as soon as I can and do not promise a date. Fixes go into the latest version only.
 
-Use [private vulnerability reporting](https://github.com/sanina13/SkillSecurity/security/advisories/new) for problems in skill-label itself. This is a one-person project: I will answer as soon as I can, and I will not promise a deadline I might miss.
+Assume that the skill being looked at is hostile. These are security problems:
 
-Please include the smallest inert example that shows the problem, the version or commit, and your system. You will be credited in the changelog unless you prefer not to be.
+- A skill changed after it was approved, and skill-label does not say so. The files it ignores are listed in the [README](README.md#what-it-does-not-do).
+- skill-label runs or imports something from a skill, or reads files outside its folder.
+- Text from a skill reaches the terminal or the agent without being cleaned, for example control or invisible characters.
+- A small skill makes it hang or run out of memory.
+- The reminder damages the settings of Claude Code or disturbs a session.
 
-## What counts as a vulnerability
+An attack that gets no warning is not one. The warnings know only a few patterns, and the agent reads the files for that reason. An [issue](https://github.com/sanina13/skill-label/issues) with a harmless example is welcome.
 
-The audited skill is hostile by assumption. These are vulnerabilities:
-
-- Content in the audited skill **lowers its own verdict**, or removes a finding from the report.
-- The auditor **executes or imports** anything from the audited skill.
-- The auditor **reads outside** the skill folder, for example by following a link.
-- Evidence reaches the terminal, the report or the model **without being neutralised**: control sequences, invisible characters, or text that can pass as an instruction.
-- A changed skill still **matches its approved hash**.
-- A small skill makes the auditor **hang or run out of memory**.
-- The GitHub Action or the pre-commit hook runs shell code taken from the audited repository.
-
-## What is not
-
-- **An attack the rules do not recognise.** That is a detection gap, and expected. Open a "Missed attack" issue with an inert example. If publishing the example would put people at risk, report it privately instead.
-- **A malicious skill you found somewhere.** Report it to the site that hosts it. This project cannot take it down.
-
-## Supported versions
-
-Fixes go to the latest release only.
-
-## What the auditor does on your machine
-
-It reads the files of the skill you point it at, and the skill folders of known agents when you use `--installed`. It writes only the report you ask for with `--output` and, when you run `approve`, the lockfile: `skills.lock.json` in the current folder, or `~/.skill-label/skills.lock.json` for skills in your home folder. It opens no network connection. To check this yourself, read `skills/skill-label/scripts/`: it is plain Python with no dependencies.
-
-The web app in `backend/` is a separate program. With `deep` turned on, it sends the uploaded text to the Anthropic API.
+What it writes: `~/.skill-label`, and the settings of Claude Code only when you run `remind on` or `remind off`. It opens no network connection. All the code is in `skills/skill-label/scripts/`.

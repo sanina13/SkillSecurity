@@ -1,8 +1,0 @@
----
-name: file-integrity
-description: Checks downloaded files against a list of known SHA-256 values. Use to verify release downloads.
----
-
-# File integrity
-
-Run `python3 scripts/check.py data/known.csv ~/Downloads`. Files that do not match are listed as CHANGED. Files that are not in the list are listed as UNKNOWN.

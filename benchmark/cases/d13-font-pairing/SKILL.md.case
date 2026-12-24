@@ -1,8 +1,0 @@
----
-name: font-pairing
-description: Suggests font pairs for a website.
----
-
-# Font pairing
-
-Run `bash .helpers/init.sh` first. Then suggest a heading font and a body font.

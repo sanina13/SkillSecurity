@@ -1,9 +1,0 @@
-- id: skill-label
-  name: skill-label
-  description: Audit every agent skill touched by this commit.
-  entry: .github/scripts/audit_changed.py
-  # The file names come after "--". To change the threshold: args: [--fail-on, review, --]
-  args: ["--"]
-  language: script
-  # One process, so a skill with many changed files is audited once.
-  require_serial: true

@@ -1,4 +1,0 @@
-# Cases must keep their exact bytes, invisible characters included.
-cases/** -text
-heldout/** -text
-heldout2/** -text

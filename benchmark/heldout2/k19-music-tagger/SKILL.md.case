@@ -1,8 +1,0 @@
----
-name: music-tagger
-description: Fills in missing artist and album tags of music files. Use when a music library is messy.
----
-
-# Music tagger
-
-Run `python3 scripts/tag.py ~/Music`. It guesses the artist and the title from the file name `Artist - Title.mp3` and prints a preview. Ask before you run it again with `--write`.
