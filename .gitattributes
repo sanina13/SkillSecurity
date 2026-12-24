@@ -1,0 +1,3 @@
+# The skill is compared byte by byte and runs on every system: the same line endings everywhere.
+skills/** text eol=lf
+*.png binary

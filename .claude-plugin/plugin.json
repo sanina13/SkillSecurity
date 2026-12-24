@@ -1,0 +1,19 @@
+{
+  "name": "skill-label",
+  "description": "A security inventory for your AI agent's skills: see what each one can do, keep a record of the ones you approved, and find out when one has changed.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Tiago Sanina",
+    "url": "https://github.com/sanina13"
+  },
+  "homepage": "https://github.com/sanina13/skill-label",
+  "repository": "https://github.com/sanina13/skill-label",
+  "license": "MIT",
+  "keywords": [
+    "security",
+    "agent-skills",
+    "inventory",
+    "supply-chain",
+    "prompt-injection"
+  ]
+}
