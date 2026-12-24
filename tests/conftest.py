@@ -90,3 +90,10 @@ def examine(text, path="SKILL.md", kind="skill"):
     item = library.Item(kind, "demo", Path("demo"), ["demo"])
     item.files[path] = library.File(path, "hash", data=data)
     return look.examine(item)
+
+
+def pytest_make_parametrize_id(config, val, argname):
+    """Short names for long inputs: pytest puts the name in an environment variable, and Windows limits those."""
+    if isinstance(val, (str, bytes)) and len(val) > 60:
+        return "%s of %d characters" % (argname, len(val))
+    return None
